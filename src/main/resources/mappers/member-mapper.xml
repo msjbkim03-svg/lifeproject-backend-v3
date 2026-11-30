@@ -169,6 +169,13 @@
 		  AND CREATED_AT &gt; SYSDATE - 1/1440
 	</select>
 
+	<!-- 이 이메일로 하루 동안 만든 인증번호 개수 (목적 상관없이, 메일 폭탄 방지용 하루 한도, 11/30) -->
+	<select id="countTodayAuth" parameterType="string" resultType="int">
+		SELECT COUNT(*) FROM EMAIL_AUTH
+		WHERE EMAIL = #{email}
+		  AND CREATED_AT &gt; SYSDATE - 1
+	</select>
+
 	<!-- 만든 지 하루 지난 인증번호 지우기 (보낼 때마다 같이 정리) -->
 	<delete id="deleteOldAuth">
 		DELETE FROM EMAIL_AUTH WHERE CREATED_AT &lt; SYSDATE - 1
@@ -207,12 +214,18 @@
 		  AND FAIL_COUNT &lt; 5
 	</select>
 
-	<!-- 가장 최근 인증번호를 '사용함'으로 -->
+	<!-- 가장 최근 인증번호가 맞으면 '사용함'으로 (확인 + 사용 처리를 UPDATE 한 번에, 11/30)
+	     [같은 번호 · 안 씀 · 5분 안 지남 · 틀린 횟수 5번 미만] 일 때만 바뀜 → 바뀐 줄 수가 1이면 통과
+	     동시에 두 번 보내도 IS_USED = 'N' 조건 때문에 한 번만 1줄이 바뀜 -->
 	<update id="updateAuthUsed" parameterType="map">
 		UPDATE EMAIL_AUTH
 		SET IS_USED = 'Y'
 		WHERE AUTH_ID = (SELECT MAX(AUTH_ID) FROM EMAIL_AUTH
 		                 WHERE EMAIL = #{email} AND PURPOSE = #{purpose})
+		  AND AUTH_CODE = #{code}
+		  AND IS_USED = 'N'
+		  AND EXPIRES_AT &gt; SYSDATE
+		  AND FAIL_COUNT &lt; 5
 	</update>
 
 	<!-- 틀렸을 때 가장 최근 인증번호의 틀린 횟수 +1 (이미 썼거나 5회 도달 시 더 이상 올리지 않음) -->

@@ -107,6 +107,11 @@ public class MemberDAO {
 				Map.of("email", email, "purpose", purpose));
 	}
 
+	// 이 이메일로 하루 동안 만든 인증번호 개수 (하루 한도 확인용)
+	public int countTodayAuth(String email) {
+		return mybatis.selectOne("member.countTodayAuth", email);
+	}
+
 	// 만든 지 하루 지난 인증번호 지우기 (EMAIL_AUTH 가 계속 쌓이지 않게)
 	public int deleteOldAuth() {
 		return mybatis.delete("member.deleteOldAuth");
@@ -135,10 +140,10 @@ public class MemberDAO {
 				Map.of("email", email, "purpose", purpose, "code", code));
 	}
 
-	// 가장 최근 인증번호를 '사용함'(IS_USED = 'Y')으로 바꾸기
-	public int updateAuthUsed(String email, String purpose) {
+	// 가장 최근 인증번호가 맞으면 '사용함'(IS_USED = 'Y')으로 바꾸기 → 바뀐 줄 수 (1 = 통과, 0 = 틀림·만료·이미 씀)
+	public int updateAuthUsed(String email, String purpose, String code) {
 		return mybatis.update("member.updateAuthUsed",
-				Map.of("email", email, "purpose", purpose));
+				Map.of("email", email, "purpose", purpose, "code", code));
 	}
 
 	// 틀렸을 때 가장 최근 인증번호의 틀린 횟수 +1
