@@ -15,7 +15,7 @@ public class ChatPlayerDTO {
 	private double x;
 	private String dir;
 	private boolean walking;
-	private long placeSeq; // 현재 장소 입장 순번 (장소별 선착순 9명 정원 판정용)
+	private long placeSeq; // 현재 장소 입장 순번 (장소별 선착순 10명 정원 판정용)
 	private Map<String, String> costume;
 
 	@JsonIgnore
