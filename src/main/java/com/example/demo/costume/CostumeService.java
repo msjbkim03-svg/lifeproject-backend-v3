@@ -1,5 +1,6 @@
 package com.example.demo.costume;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class CostumeService {
 
 	private static final double DEFAULT_GDP = 10000;
+	private static final double KRW = 850.0;
+	// 탈것 6종은 어느 나라·시대에서든 가격 역전이 없도록 한국 체감 원 기준으로 고정 환산
+	// (자전거 < 오토바이 < 말 < 자동차 < 슈퍼카 < UFO)
+	private static final Map<String, Double> RIDE_TARGET_WON = Map.of(
+			"RIDE_01", 500_000.0,       // 자전거 50만 원
+			"RIDE_02", 5_000_000.0,     // 오토바이 500만 원
+			"RIDE_03", 15_000_000.0,    // 말 1,500만 원
+			"RIDE_06", 35_000_000.0,    // 자동차 3,500만 원
+			"RIDE_04", 150_000_000.0,   // 슈퍼카 1.5억 원
+			"RIDE_05", 400_000_000.0    // UFO 4억 원
+	);
 
 	// DB 부위 → 마을 그림(Village costume)의 이름
 	private static final Map<String, String> WEAR_KEY = Map.of(
@@ -39,8 +51,23 @@ public class CostumeService {
 		return life.getGuestToken() != null && life.getGuestToken().equals(guestToken) ? life : null;
 	}
 
+	// 엔진(EngineService.toPpp)과 동일한 구매력(PPP) 환산식
+	private double toPpp(double usd) {
+		double p = Math.max(1.0, usd);
+		for (int i = 0; i < 30; i++) {
+			double factor = Math.max(0.22, Math.min(1.25, 0.11 * Math.sqrt(p / 1000.0)));
+			p = usd / factor;
+		}
+		return p;
+	}
+
 	private long priceOf(CostumeLifeDTO life, CostumeDTO c) {
 		double gdp = life.getGdpPerCapita() == null ? DEFAULT_GDP : life.getGdpPerCapita();
+		Double targetWon = c.getLook() == null ? null : RIDE_TARGET_WON.get(c.getLook());
+		if (targetWon != null) {
+			double krwPerUsd = toPpp(gdp) / gdp * KRW;
+			return Math.max(1L, Math.round(targetWon / krwPerUsd));
+		}
 		return Math.max(1L, Math.round(gdp * c.getPriceRate() / 100));
 	}
 
@@ -52,6 +79,10 @@ public class CostumeService {
 			c.setPrice(priceOf(life, c));
 			if ("Y".equals(c.getEquipped())) wear.put(WEAR_KEY.get(c.getPart()), c.getLook());
 		}
+		// 같은 부위 내에서 실제 계산된 가격 오름차순으로 정렬 (DB PRICE_RATE 순서와 달라도 가격순 보장)
+		items.sort(Comparator.comparing(CostumeDTO::getPart, Comparator.nullsLast(String::compareTo))
+				.thenComparingLong(CostumeDTO::getPrice)
+				.thenComparingInt(CostumeDTO::getCostumeId));
 		Map<String, Object> result = new HashMap<>();
 		result.put("assets", life.getAssets());
 		result.put("wear", wear);
