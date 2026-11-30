@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.demo.commons.JwtUtil;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 @RestController
 @RequestMapping("/api/members")
 public class MemberController {
@@ -69,21 +71,28 @@ public class MemberController {
 
 	// 로그인 (M02)  POST /api/members/login
 	@PostMapping("/login")
-	public ResponseEntity<Map<String, Object>> login(@RequestBody MemberLoginDTO dto) {
-		if (service.isLoginLocked(dto.getLoginId())) {
-			return ResponseEntity.status(429)
-					.body(Map.of("message", "로그인 시도가 너무 많아요. 5분 뒤에 다시 시도해 주세요."));
+	// 같은 컴퓨터(IP)에서 같은 아이디로 5번 틀리면 그다음부터는 로봇 확인(captchaToken)이 있어야 함 (11/30)
+	public ResponseEntity<Map<String, Object>> login(@RequestBody MemberLoginDTO dto, HttpServletRequest request) {
+		String ip = request.getRemoteAddr(); // 요청한 컴퓨터 주소 (80번 포트로 바로 받아서 진짜 접속 IP)
+
+		// 1. 로봇 확인이 필요한데 토큰이 없거나 가짜면 → 비밀번호는 검사하지 않고 돌려보냄
+		if (service.needLoginCaptcha(dto.getLoginId(), ip) && !service.checkLoginCaptcha(dto.getCaptchaToken())) {
+			return ResponseEntity.status(429).body(Map.of(
+					"message", "비밀번호를 여러 번 틀렸어요. 로봇이 아님을 확인한 뒤 다시 로그인해 주세요.",
+					"captchaRequired", true));
 		}
 
-		MemberDTO member = service.login(dto.getLoginId(), dto.getPassword());
+		// 2. 아이디 · 비밀번호 검사
+		MemberDTO member = service.login(dto.getLoginId(), dto.getPassword(), ip);
 
 		if (member == null) {
-			if (service.isLoginLocked(dto.getLoginId())) {
-				return ResponseEntity.status(429)
-						.body(Map.of("message", "로그인을 5번 틀려 5분간 잠겼어요. 잠시 후 다시 시도해 주세요."));
-			}
-			return ResponseEntity.status(401)
-					.body(Map.of("message", "아이디 또는 비밀번호가 맞지 않아요."));
+			// 방금 틀려서 5번이 됐으면 → 화면에 로봇 확인 칸을 띄우라고 알려 줌
+			boolean needCaptcha = service.needLoginCaptcha(dto.getLoginId(), ip);
+			return ResponseEntity.status(401).body(Map.of(
+					"message", needCaptcha
+							? "아이디 또는 비밀번호가 맞지 않아요. 다음부터는 로봇 확인이 필요해요."
+							: "아이디 또는 비밀번호가 맞지 않아요.",
+					"captchaRequired", needCaptcha));
 		}
 
 		// 이 브라우저에서 비회원으로 하던 인생이 있으면 회원 인생으로 전환
@@ -191,8 +200,13 @@ public class MemberController {
 	@PostMapping("/me/takeGuestLife")
 	public ResponseEntity<Map<String, Object>> takeGuestLife(@RequestAttribute("memberId") String memberId,
 			@RequestBody MemberLoginDTO dto) {
-		if (!service.takeGuestLife(Integer.parseInt(memberId), dto.getGuestToken())) {
-			return ResponseEntity.badRequest().body(Map.of("message", "비회원으로 하던 인생을 찾지 못했어요."));
+		try {
+			if (!service.takeGuestLife(Integer.parseInt(memberId), dto.getGuestToken())) {
+				return ResponseEntity.badRequest().body(Map.of("message", "비회원으로 하던 인생을 찾지 못했어요."));
+			}
+		} catch (IllegalStateException | DuplicateKeyException e) {
+			// 전환 실패(0줄 · 다른 탭에서 새 인생 시작) → 서비스에서 롤백됨 (회원 인생도 그대로), 화면에는 400 (11/30)
+			return ResponseEntity.badRequest().body(Map.of("message", "비회원 인생을 옮기지 못했어요. 다시 시도해 주세요."));
 		}
 		return ResponseEntity.ok(Map.of("message", "비회원으로 하던 인생을 이어서 해요."));
 	}

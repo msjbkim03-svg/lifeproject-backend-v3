@@ -8,6 +8,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -28,15 +29,17 @@ public class MemberService {
 	// 인증 메일은 이 일꾼 2명이 차례로 보냄 (요청마다 새 스레드를 만들지 않게 → 한꺼번에 몰려도 서버가 버팀)
 	private static final ExecutorService MAIL_WORKERS = Executors.newFixedThreadPool(2);
 
-	// 로그인 무차별 대입 방지: 같은 아이디 15분 내 5회 연속 실패 시 5분간 잠금
+	// 로그인 무차별 대입 방지 (11/30 변경)
+	//   같은 IP + 같은 아이디로 15분 안에 5번 틀리면 → 그다음부터는 로봇 확인(reCAPTCHA)을 통과해야 로그인
+	//   예전: 아이디만 보고 5분 잠금 → 남이 내 아이디로 일부러 틀려서 나를 잠글 수 있었음
+	//   지금: ① 다른 컴퓨터(IP)에서 틀린 건 내 횟수에 안 들어감 ② 잠그지 않고 로봇 확인만 → 주인은 바로 들어올 수 있음
 	private static final int MAX_LOGIN_FAIL = 5;
-	private static final long LOGIN_LOCK_MS = 5 * 60 * 1000L;
+	private static final int MAX_AUTH_PER_DAY = 10; // 한 이메일로 하루에 받을 수 있는 인증번호 수 (11/30)
 	private static final long LOGIN_FAIL_WINDOW_MS = 15 * 60 * 1000L;
 
 	private static class LoginAttempt {
 		int failCount;
 		long lastFailAt;
-		long lockedUntil;
 	}
 
 	private final Map<String, LoginAttempt> loginAttempts = new ConcurrentHashMap<>();
@@ -193,54 +196,54 @@ public class MemberService {
 		return isGoogleAccount(dao.selectById(memberId));
 	}
 
-	// 로그인 잠금 여부 확인 (5회 연속 실패 시 5분간 잠금)
-	public boolean isLoginLocked(String loginId) {
+	// 틀린 횟수를 세는 열쇠 = "IP|아이디" (아이디는 소문자)
+	private String loginKey(String ip, String loginId) {
+		return (ip == null ? "" : ip) + "|" + loginId.trim().toLowerCase();
+	}
+
+	// 이 컴퓨터(IP)에서 이 아이디로 로그인하려면 로봇 확인이 필요한지 (15분 안에 5번 이상 틀림)
+	public boolean needLoginCaptcha(String loginId, String ip) {
 		if (loginId == null || loginId.isBlank()) return false;
-		String key = loginId.trim().toLowerCase();
+		String key = loginKey(ip, loginId);
 		LoginAttempt attempt = loginAttempts.get(key);
 		if (attempt == null) return false;
-		long now = System.currentTimeMillis();
-		if (attempt.lockedUntil > now) return true;
-		if (attempt.lockedUntil > 0) {
-			loginAttempts.remove(key, attempt);
+		if (System.currentTimeMillis() - attempt.lastFailAt > LOGIN_FAIL_WINDOW_MS) {
+			loginAttempts.remove(key, attempt); // 15분 지났으면 처음부터 다시 셈
+			return false;
 		}
-		return false;
+		return attempt.failCount >= MAX_LOGIN_FAIL;
+	}
+
+	// 로그인 로봇 확인 (회원가입과 같은 reCAPTCHA 검사)
+	public boolean checkLoginCaptcha(String token) {
+		return verifyCaptcha(token);
 	}
 
 	private void recordLoginFail(String key) {
 		long now = System.currentTimeMillis();
 		if (loginAttempts.size() > 1000) {
-			loginAttempts.entrySet().removeIf(e -> {
-				LoginAttempt v = e.getValue();
-				return (v.lockedUntil > 0 && v.lockedUntil <= now)
-						|| (v.lockedUntil == 0 && now - v.lastFailAt > LOGIN_FAIL_WINDOW_MS);
-			});
+			loginAttempts.entrySet().removeIf(e -> now - e.getValue().lastFailAt > LOGIN_FAIL_WINDOW_MS);
 		}
 		loginAttempts.compute(key, (k, prev) -> {
-			boolean expired = prev == null
-					|| (prev.lockedUntil > 0 && prev.lockedUntil <= now)
-					|| (prev.lockedUntil == 0 && now - prev.lastFailAt > LOGIN_FAIL_WINDOW_MS);
+			boolean expired = prev == null || now - prev.lastFailAt > LOGIN_FAIL_WINDOW_MS;
 			LoginAttempt a = expired ? new LoginAttempt() : prev;
 			a.failCount++;
 			a.lastFailAt = now;
-			if (a.failCount >= MAX_LOGIN_FAIL) {
-				a.lockedUntil = now + LOGIN_LOCK_MS;
-			}
 			return a;
 		});
 	}
 
 	// ===== 로그인 (M02) =====
 	// 아이디·비밀번호가 맞으면 회원 정보를, 틀리면 null 을 돌려준다
-	public MemberDTO login(String loginId, String password) {
+	// ip = 요청한 컴퓨터 주소 (틀린 횟수를 IP + 아이디로 셈), 로봇 확인은 컨트롤러가 먼저 함
+	public MemberDTO login(String loginId, String password, String ip) {
 
 		// 0. 빈 값이면 바로 실패
 		if (loginId == null || password == null) return null;
 		loginId = loginId.trim();
 		if (loginId.isEmpty()) return null;
 
-		String key = loginId.toLowerCase();
-		if (isLoginLocked(loginId)) return null;
+		String key = loginKey(ip, loginId);
 
 		// 1. 아이디로 회원 찾기
 		MemberDTO member = dao.selectByLoginId(loginId);
@@ -403,7 +406,13 @@ public class MemberService {
 		if (dao.countPlayingLife(memberId) > 0) return false;
 
 		// 3. 비회원 인생에 회원 번호 채우기
-		return dao.convertGuestLife(memberId, guestToken) > 0;
+		//    2번 확인과 3번 UPDATE 사이에 다른 탭에서 회원 인생을 시작하면 '진행 중 인생 1개' 제약에 걸림
+		//    → 로그인 자체가 500 으로 실패하지 않게 '전환 안 함'(false)으로 처리 → 화면이 어느 인생을 이어갈지 물어봄 (11/30)
+		try {
+			return dao.convertGuestLife(memberId, guestToken) > 0;
+		} catch (DuplicateKeyException e) {
+			return false;
+		}
 	}
 
 	// 로그인했는데 회원 인생이 이미 있어서 전환을 못 했을 때: 이 브라우저에 비회원 인생이 남아 있는지
@@ -419,7 +428,12 @@ public class MemberService {
 	public boolean takeGuestLife(int memberId, String guestToken) {
 		if (!hasGuestLife(guestToken)) return false;
 		dao.abandonPlayingLife(memberId);
-		return dao.convertGuestLife(memberId, guestToken) > 0;
+		// 전환이 0줄이면(그 사이 비회원 인생이 끝남 등) 예외를 던져야 @Transactional 이 위의 '포기'까지 되돌림 (11/30)
+		//   return false 로 끝내면 롤백이 안 돼서 회원 인생만 포기된 채 저장됨
+		if (dao.convertGuestLife(memberId, guestToken) == 0) {
+			throw new IllegalStateException("비회원 인생 전환 실패");
+		}
+		return true;
 	}
 
 	// ===== 마이페이지 (M04) =====
@@ -548,6 +562,11 @@ public class MemberService {
 		if (dao.countRecentAuth(dto.getEmail(), purpose) > 0) {
 			return "인증번호는 1분 뒤에 다시 받을 수 있어요.";
 		}
+		// 2-1. 한 이메일로 하루 MAX_AUTH_PER_DAY 번까지 (메일 폭탄 방지, 11/30)
+		//      회원이 아니어도 똑같이 세니까 이 문구로 가입 여부는 알 수 없음
+		if (dao.countTodayAuth(dto.getEmail()) >= MAX_AUTH_PER_DAY) {
+			return "오늘은 인증번호를 더 받을 수 없어요. 내일 다시 시도해 주세요.";
+		}
 
 		// 3. 6자리 랜덤 숫자 만들기 (000123 처럼 앞이 0이어도 6자리)
 		String code = String.format("%06d", new SecureRandom().nextInt(1000000));
@@ -588,9 +607,9 @@ public class MemberService {
 		code = cleanCode(code);
 		if (email == null || email.isEmpty() || code == null || code.isEmpty()) return false;
 
-		// 가장 최근 번호가 [같은 번호 · 안 씀 · 5분 안 지남 · 틀린 횟수 5번 미만] 이면 통과
-		if (dao.countValidAuth(email, purpose, code) > 0) {
-			dao.updateAuthUsed(email, purpose);
+		// 가장 최근 번호가 [같은 번호 · 안 씀 · 5분 안 지남 · 틀린 횟수 5번 미만] 이면 '사용함'으로 바꾸고 통과
+		// 확인과 사용 처리를 UPDATE 한 번으로 → 바뀐 줄 수가 1일 때만 통과 (동시에 두 번 보내도 한 번만 통과, 11/30)
+		if (dao.updateAuthUsed(email, purpose, code) == 1) {
 			return true;
 		}
 		dao.increaseAuthFail(email, purpose); // 5번 틀리면 이 번호는 더 이상 못 씀
@@ -675,9 +694,10 @@ public class MemberService {
 		// 3. 인증번호를 서버에서 다시 확인 (화면에서 확인했어도 한 번 더 → 이때 '사용함' 처리)
 		if (!verifyCode(dto.getEmail(), "RESET_PW", code)) return fail;
 
-		// 4. BCrypt 로 바꿔서 저장 + 기존 로그인 5회 실패 잠금 해제
+		// 4. BCrypt 로 바꿔서 저장 + 이 아이디의 틀린 횟수 지우기 (어느 IP 것이든 모두)
 		dao.updatePassword(member.getMemberId(), encoder.encode(newPw));
-		loginAttempts.remove(member.getLoginId().toLowerCase());
+		String suffix = "|" + member.getLoginId().toLowerCase();
+		loginAttempts.keySet().removeIf(k -> k.endsWith(suffix));
 		return null;
 	}
 
@@ -694,6 +714,8 @@ public class MemberService {
 		// 2. 지금 이메일과 같으면 인증할 필요 없음
 		MemberDTO me = dao.selectById(memberId);
 		if (me == null || "WITHDRAWN".equals(me.getStatus())) return "회원 정보를 찾을 수 없어요.";
+		// 구글 연동 계정은 구글 이메일을 그대로 써서 바꿀 수 없음 → 인증 메일도 보내지 않음 (11/30)
+		if (isGoogleAccount(me)) return "Google 소셜 로그인 계정은 이메일을 바꿀 수 없어요.";
 		if (newEmail.equalsIgnoreCase(me.getEmail())) return "지금 쓰는 이메일이에요.";
 
 		// 3. 다른 회원이 쓰는 이메일이면 안 됨
@@ -702,6 +724,10 @@ public class MemberService {
 		// 4. 재발송은 1분 뒤부터
 		if (dao.countRecentAuth(newEmail, "CHANGE_EMAIL") > 0) {
 			return "인증번호는 1분 뒤에 다시 받을 수 있어요.";
+		}
+		// 한 이메일로 하루 MAX_AUTH_PER_DAY 번까지 (메일 폭탄 방지, 11/30)
+		if (dao.countTodayAuth(newEmail) >= MAX_AUTH_PER_DAY) {
+			return "오늘은 인증번호를 더 받을 수 없어요. 내일 다시 시도해 주세요.";
 		}
 
 		// 5. 6자리 만들어 저장 (유효 5분) → 새 이메일로 발송

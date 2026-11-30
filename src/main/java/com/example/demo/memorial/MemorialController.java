@@ -83,7 +83,7 @@ public class MemorialController {
 			String error = service.candle(lifeId, Integer.parseInt(memberId));
 			if (error != null) return ResponseEntity.badRequest().body(Map.of("message", error));
 		} catch (DuplicateKeyException e) {
-			// 거의 동시에 두 번 누름 → DB PK(POST_ID, MEMBER_ID) 가 막아 줌 (촛불 수도 같이 취소됨)
+			// 거의 동시에 두 번 누름 → DB PK(POST_ID, MEMBER_ID) 가 막아 줌 (저장이 먼저 실패해서 촛불 수 +1 은 실행되지 않음)
 			return ResponseEntity.badRequest().body(Map.of("message", "이미 촛불을 켰어요."));
 		}
 		return ResponseEntity.ok(Map.of("tributeCount", service.tributeCount(lifeId)));
