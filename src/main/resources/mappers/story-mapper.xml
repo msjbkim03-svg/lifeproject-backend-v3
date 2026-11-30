@@ -48,7 +48,7 @@
 		LEFT JOIN DATA_SOURCE s ON s.SOURCE_ID = h.SOURCE_ID
 		WHERE l.LIFE_ID = #{lifeId}
 		  AND h.START_YEAR &lt;= l.BIRTH_YEAR + NVL(l.DEATH_AGE, l.CURRENT_AGE)
-		  AND h.END_YEAR   &gt;= l.BIRTH_YEAR
+		  AND NVL(h.END_YEAR, h.START_YEAR) &gt;= l.BIRTH_YEAR  /* 끝난 해가 비어 있는 사건(한 해짜리)도 빠지지 않게 (11/30) */
 		ORDER BY experienced DESC, h.START_YEAR
 	</select>
 

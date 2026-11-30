@@ -2820,6 +2820,15 @@ public class EngineService {
 				d.setOk(false); // 신용 관리: 빚 합계가 벌이의 5배를 넘으면 대출이 안 나옴 (이벤트 집 사기와 같은 기준)
 				d.setWhy("벌이에 비해 대출이 너무 커서 은행이 빌려주지 않아요");
 			}
+			// 살 수 있으면 대출 미리보기: 사기(buy)와 같은 계산 (부모님 도움 → 모자란 만큼 대출 → 이자 25%) (11/30 동현님)
+			//   화면은 대출이 있으면 이 값을 보여 주고 한 번 더 눌러야 삼
+			if (d.isOk()) {
+				long help = Math.round(homeHelp(life, stat, price, cash));
+				long loan = Math.max(0, price - cash - help);
+				d.setHelp(help);
+				d.setLoan(loan);
+				d.setInterest(Math.round(loan * 0.25));
+			}
 			items.add(d);
 		}
 		// 돈 쓰기 (한 해 한 번)
@@ -4737,6 +4746,11 @@ public class EngineService {
 	// 선택 이벤트(한 해 최대 1개)는 바로 반영하지 않고 선택을 기다림 → chooseEvent
 	private void eventStep(LifeDTO life) {
 		List<EventResultDTO> events = eventService.rollYear(life);
+		// 일하지 않는 사람(학생·아이·무직·은퇴)에게 실직·조기 은퇴 사건이 뜨면 뺌 (11/30 동현님: 대학생에게 '회사가 문을 닫아 다니던 직장을 그만두게 되었다')
+		//   이벤트 데이터의 조건에 '취업 중'이 빠진 경우를 엔진에서 한 번 더 막음 (선택 이벤트는 그대로)
+		if (!"EMPLOYED".equals(life.getJobStatus())) {
+			events.removeIf(e -> !e.isChoice() && isJobLossEvent(e));
+		}
 
 		for (EventResultDTO e : events) {
 			applyHistEffect(life, e); // 역사 사건이면 실직·학업 중단 (선택 이벤트도 사건은 이미 일어남)
@@ -4776,6 +4790,22 @@ public class EngineService {
 		all.addAll(events);
 		life.setEvents(all);
 	}
+
+	// 실직·조기 은퇴 사건인지: 결과 동작이 JOB_LOSS · EARLY_RETIRE 이거나, 문장이 다니던 직장을 잃는 내용
+	private static final java.util.regex.Pattern JOB_LOSS_TEXT = java.util.regex.Pattern
+			.compile("다니던 (직장|회사)|직장을 (그만두|잃)|일자리를 잃|해고|권고사직|명예퇴직|회사가 문을 닫");
+
+	private static boolean isJobLossEvent(EventResultDTO e) {
+		String a = e.getResultAction();
+		if ("JOB_LOSS".equals(a) || "EARLY_RETIRE".equals(a)) {
+			return true;
+		}
+		String t = e.getLogText();
+		// 부모님·배우자가 일을 잃은 이야기는 일하지 않는 사람에게도 맞는 사건이라 남김
+		return t != null && JOB_LOSS_TEXT.matcher(t).find() && !FAMILY_WORD.matcher(t).find();
+	}
+
+	private static final java.util.regex.Pattern FAMILY_WORD = java.util.regex.Pattern.compile("아버지|어머니|부모|배우자|남편|아내|형|누나|언니|오빠");
 
 	// ================= 수저별 부모님 도움 (원작 famCanHelp · richGiftYear · homeHelp · ESTATE, 11/23) =================
 	//   ① 첫 직장 살림 밑천: 30세 전 첫 일자리, 동수저 이상 → 형편 위치 소득 × 15% × (형편−1)
