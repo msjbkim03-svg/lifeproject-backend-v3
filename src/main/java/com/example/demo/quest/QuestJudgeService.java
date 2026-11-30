@@ -80,8 +80,9 @@ public class QuestJudgeService {
 		        return false; // 태어난 나라에서 번 적 없음
 		    return num(r.get("INCOME_RATIO")).doubleValue() >= Double.parseDouble(target);
 		}
-		case "ASSETS": // 마지막 재산 N 이상 (빚 없이)
-			return num(life.get("ASSETS")).doubleValue() >= Double.parseDouble(target);
+		case "ASSETS": // 돈을 번 적이 있고 마지막 재산 N 이상 (빚 없이)
+			return num(life.get("AVG_INCOME")).longValue() > 0
+					&& num(life.get("ASSETS")).doubleValue() >= Double.parseDouble(target);
 		case "HAPPINESS": // 마지막 행복 N 이상
 			return num(life.get("HAPPINESS")).doubleValue() >= Double.parseDouble(target);
 		default:
