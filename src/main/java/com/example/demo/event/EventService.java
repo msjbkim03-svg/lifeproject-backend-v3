@@ -78,6 +78,10 @@ public class EventService {
 		return Math.min(Math.max(0.35 * prisonK(countryCode), 0.12), 0.7);
 	}
 
+	// 독립 확률 권역 배율 (설계값): 동아시아는 도시 1인 가구가 흔하고, 남·서·중앙아시아는 결혼 전 부모와 사는 문화가 강함
+	private static final Map<String, Double> INDEP_K = Map.of("EAST", 1.3, "SOUTHEAST", 0.8, "CENTRAL", 0.6, "SOUTH",
+			0.5, "WEST", 0.5);
+
 	// 템플릿 하나의 올해 발생 확률
 	public double calcProbability(EventTemplateDTO t, int age, Map<String, Object> stat, String countryCode,
 			String gender) {
@@ -108,6 +112,8 @@ public class EventService {
 					getStat(stat, "INFANT_MORTALITY"), getStat(stat, "U5_MORTALITY"), spouseGender, age);
 		case "CRIME": // 위험한 제안: 기본 확률 × 성별(여성 0.08배) × 나라 수감률 배율 (원작 crime)
 			return base * ("F".equals(gender) ? 0.08 : 1) * prisonK(countryCode);
+		case "INDEPEND": // 독립: 기본 확률 × 권역 배율 (결혼 전 부모와 사는 문화가 강할수록 낮음)
+			return base * INDEP_K.getOrDefault(eDAO.selectRegionCode(countryCode), 1.0);
 		default: // FIXED
 			return base;
 		}
@@ -328,6 +334,12 @@ public class EventService {
 		if (bothParents(life)) {
 			states.add("STATE_BOTH_PARENTS"); // 부모님 두 분 다 살아 계심 (사고로 함께 별세 조건)
 		}
+		// 부모님 집에 사는 미혼 직장인 → 독립할까? (LE_INDEPEND)
+		// 내 집(HOUSE)이 있거나 이미 독립(INDEP)했으면 제외
+		if (!married && "EMPLOYED".equals(life.getJobStatus()) && !"N".equals(life.getParentAlive())
+				&& !hasOwn(life, "HOUSE") && !hasOwn(life, "INDEP")) {
+			states.add("STATE_AT_HOME");
+		}
 		return states;
 	}
 
@@ -338,6 +350,20 @@ public class EventService {
 		}
 		String owns = life.getOwns() == null ? "" : life.getOwns();
 		return !owns.contains("PAR-M-") && !owns.contains("PAR-F-");
+	}
+
+	// 가진 물건·상태 코드에 code 가 정확히 있는지 (owns: 'CAR,HOUSE,INDEP' 쉼표 목록)
+	// contains 로 찾으면 다른 코드 안의 글자와 겹칠 수 있어서, 쉼표로 나눈 뒤 하나씩 비교
+	private boolean hasOwn(LifeDTO life, String code) {
+		if (life.getOwns() == null) {
+			return false;
+		}
+		for (String o : life.getOwns().split(",")) {
+			if (o.trim().equals(code)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	// ===== 부모님 별세 (엔진 parentYear 가 famSeed 수명으로 그해 떠나실 분을 정하면 호출) =====
