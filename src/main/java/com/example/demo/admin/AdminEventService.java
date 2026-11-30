@@ -190,6 +190,16 @@ public class AdminEventService {
 		if (c.getSuccessRate() != null && (c.getSuccessRate() < 0 || c.getSuccessRate() > 1)) {
 			throw new IllegalArgumentException("성공 확률은 0~1 이에요.");
 		}
+		// 성공 확률과 결과 동작은 짝이 맞아야 함 (EventService.applyChoice 가 성공·실패 문장을 붙임)
+		//   성공 확률이 있는데 문장 없는 동작(MARRY 등)이거나 동작이 없으면 → 고르는 순간 에러로 그 인생이 멈춤
+		//   반대로 투자·치료 같은 동작인데 성공 확률이 없으면 → 판정 없이 동작 이름이 그대로 엔진에 가서 효과가 빠짐
+		boolean judged = eServ.hasSuccessText(c.getResultAction());
+		if (c.getSuccessRate() != null && !judged) {
+			throw new IllegalArgumentException("성공 확률은 투자·치료·아이 치료·참여·참전·상담·위험한 제안 동작에만 넣을 수 있어요.");
+		}
+		if (c.getSuccessRate() == null && judged) {
+			throw new IllegalArgumentException("이 결과 동작은 성공 확률(0~1)이 필요해요.");
+		}
 	}
 
 	// ================= 템플릿 확률 조정 =================
@@ -207,12 +217,17 @@ public class AdminEventService {
 		}
 		t.setTemplateId(templateId);
 
-		if (t.getBaseProb() != null && (t.getBaseProb() < 0 || t.getBaseProb() > 1)) {
+		// 빈칸 저장 금지: 나이가 NULL 이면 매년 템플릿을 굴릴 때(rollTemplates) 모든 인생이 멈추고,
+		//   확률이 NULL 이면 그 템플릿이 조용히 꺼짐 → 세 칸 모두 필수
+		if (t.getBaseProb() == null || t.getMinAge() == null || t.getMaxAge() == null) {
+			throw new IllegalArgumentException("기본 확률, 최소 나이, 최대 나이를 모두 입력해 주세요.");
+		}
+		if (t.getBaseProb() < 0 || t.getBaseProb() > 1) {
 			throw new IllegalArgumentException("기본 확률은 0~1 이에요.");
 		}
 		checkRange(t.getMinAge(), 0, 120, "최소 나이");
 		checkRange(t.getMaxAge(), 0, 120, "최대 나이");
-		if (t.getMinAge() != null && t.getMaxAge() != null && t.getMinAge() > t.getMaxAge()) {
+		if (t.getMinAge() > t.getMaxAge()) {
 			throw new IllegalArgumentException("최소 나이가 최대 나이보다 클 수 없어요.");
 		}
 

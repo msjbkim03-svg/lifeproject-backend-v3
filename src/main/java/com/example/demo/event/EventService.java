@@ -582,6 +582,13 @@ public class EventService {
 		return action.startsWith("KIDTREAT_") ? "KIDTREAT" : action;
 	}
 
+	// 성공·실패 판정이 있는 결과 동작인지 (SUCCESS_TEXT 에 문장이 있는 종류: 투자·치료·아이 치료·참여·참전·상담·위험한 제안)
+	//   관리자 선택지 저장 검사(AdminEventService)가 씀 → 문장 없는 동작에 성공 확률이 들어가 applyChoice 가 멈추는 일 방지
+	public boolean hasSuccessText(String action) {
+		String group = actionGroup(action);
+		return group != null && SUCCESS_TEXT.containsKey(group); // Map.of 는 null 로 찾으면 에러라 먼저 확인
+	}
+
 	// 특성 배율: 투자 → 투자 특성 (Lv.5 × 1.4), 치료 → 질병 특성 (Lv.5 × 1.4), 나머지 1
 	private double traitRate(String group, int lifeId) {
 		if ("INVEST".equals(group))
