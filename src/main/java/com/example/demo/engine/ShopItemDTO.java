@@ -11,6 +11,10 @@ public class ShopItemDTO {
 	private boolean ok;     // 지금 고를 수 있는지
 	private String why;     // 못 고르는 이유
 	private boolean done;   // 이미 가진 물건 · 올해 이미 한 일 · 지금 쓰는 투자 방식
+	// 내 집 마련 미리보기 (11/30 동현님): 살 때 받을 대출 · 이자 · 부모님 도움 (대출이 없으면 loan 0, 집이 아니면 null)
+	private Long loan;      // 대출액
+	private Long interest;  // 갚는 동안 합친 이자 (살 때 순자산에서 빠짐)
+	private Long help;      // 부모님이 보태 주실 돈
 
 	public ShopItemDTO() {
 	}
@@ -86,5 +90,29 @@ public class ShopItemDTO {
 
 	public void setDone(boolean done) {
 		this.done = done;
+	}
+
+	public Long getLoan() {
+		return loan;
+	}
+
+	public void setLoan(Long loan) {
+		this.loan = loan;
+	}
+
+	public Long getInterest() {
+		return interest;
+	}
+
+	public void setInterest(Long interest) {
+		this.interest = interest;
+	}
+
+	public Long getHelp() {
+		return help;
+	}
+
+	public void setHelp(Long help) {
+		this.help = help;
 	}
 }
