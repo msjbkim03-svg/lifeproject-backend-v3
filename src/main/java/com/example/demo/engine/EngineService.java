@@ -4555,6 +4555,13 @@ public class EngineService {
 
 	// 1년 소득·재산 처리 (원작 finances 기준, 단순화)
 	private static final double DEBT_RATE = 0.06; // 빚 이자 (연)
+	private static final double DEBT_INTEREST_CAP = 10; // 빚 이자는 중위 소득 10년치까지만 붙음 (11/30 동현님: 이자가 끝없이 불어 소득 175년치 빚이 된 인생)
+
+	// 빚 이자 (음수): 빚 가운데 중위 소득 10년치까지만 연 6%, 그보다 큰 빚에는 이자를 안 붙임
+	private static double debtInterest(double debt, double med) {
+		double capped = Math.max(debt, -med * DEBT_INTEREST_CAP);
+		return capped * DEBT_RATE;
+	}
 
 	private void moneyStep(LifeDTO life, CountryStatDTO stat) {
 		double gdp = gdpOf(stat);
@@ -4616,7 +4623,7 @@ public class EngineService {
 				book(life, "배우자 벌이에서 남긴 돈", change);
 			}
 			if (life.getAssets() + change < 0) {
-				double interest = (life.getAssets() + change) * DEBT_RATE;
+				double interest = debtInterest(life.getAssets() + change, med);
 				change += interest;
 				book(life, "빚 이자", interest);
 			}
@@ -4729,9 +4736,9 @@ public class EngineService {
 			}
 		}
 
-		// 빚 이자: 빚(마이너스 재산)에 연 6% (원작은 대출마다 따로 계산 - 우리는 빚 전체에 한 번에)
+		// 빚 이자: 빚(마이너스 재산)에 연 6%, 중위 소득 10년치까지만 (원작은 대출마다 따로 계산 - 우리는 빚 전체에 한 번에)
 		if (life.getAssets() + change < 0) {
-			double interest = (life.getAssets() + change) * DEBT_RATE;
+			double interest = debtInterest(life.getAssets() + change, med);
 			change += interest;
 			book(life, "빚 이자", interest);
 		}
@@ -6140,6 +6147,13 @@ public class EngineService {
 				book(life, "위험한 일로 받은 돈", pay);
 			}
 			break;
+		case "INDEPEND": // 독립 (윤아님 LE_INDEPEND): 부모님 집을 나와 혼자 삶 → OWNS에 INDEP (마을 그림 셋집, 보증금·이사비는 선택지 재산 변화율로 이미 반영)
+			{
+				java.util.LinkedHashSet<String> owns = ownSet(life);
+				owns.add("INDEP");
+				life.setOwns(String.join(",", owns));
+			}
+			break;
 		default: // INVEST 등: 재산 변화율만 반영 (위 3번)
 			break;
 		}
@@ -6263,6 +6277,16 @@ public class EngineService {
 			Map.entry("LE_ACCIDENT_NATURAL", "홍수·태풍 피해"));
 	private static final java.util.Set<String> CHRONIC = java.util.Set.of("LE_DISEASE_DIABETES", "LE_DISEASE_HYPERTEN", "LE_DISEASE_HEPATITIS");
 	private static final java.util.regex.Pattern CAUSE_W = java.util.regex.Pattern.compile("([가-힣·]{1,8}?)(으로 |로 |이라고|라고| 진단)");
+	// 병 이벤트 이름 → 통계 사망 원인 분류 이름 (11/30 동현님: "뇌졸중"과 "심장병·뇌졸중"이 따로 집계됨)
+	//   사고(물놀이·교통·홍수)는 통계 분류보다 구체적이라 그대로 둠
+	private static final Map<String, String> CAUSE_GROUP = Map.ofEntries(
+			Map.entry("심장병", "심장병·뇌졸중"), Map.entry("뇌졸중", "심장병·뇌졸중"), Map.entry("고혈압", "심장병·뇌졸중"),
+			Map.entry("폐렴", "폐렴·결핵 등 호흡기 감염"), Map.entry("결핵", "폐렴·결핵 등 호흡기 감염"),
+			Map.entry("홍역", "홍역·뇌수막염 등 기타 감염병"), Map.entry("간염", "간질환 등 소화기 질환"),
+			Map.entry("당뇨병", "당뇨병·신장 질환"), Map.entry("설사병", "설사병 등 장 감염"),
+			Map.entry("치매", "치매 등 신경 질환"));
+	// 문장에서 뽑았는데 병 이름이 아닌 막연한 말 → 통계 원인으로 대신 (예: "질병으로 쓰러졌다" → 사망 원인 "질병")
+	private static final java.util.Set<String> VAGUE_CAUSE = java.util.Set.of("질병", "병", "큰병", "지병", "중병", "기타 질환");
 
 	private String eventCause(LifeDTO life) {
 		if (life.getEvents() == null) {
@@ -6279,10 +6303,10 @@ public class EngineService {
 				java.util.regex.Matcher m = CAUSE_W.matcher(e.getLogText().replaceAll("^\\d+(세|년),\\s*", ""));
 				name = m.find() ? m.group(1) : null;
 			}
-			if (name == null || (CHRONIC.contains(id) && random.nextDouble() >= 0.5)) {
+			if (name == null || VAGUE_CAUSE.contains(name) || (CHRONIC.contains(id) && random.nextDouble() >= 0.5)) {
 				continue;
 			}
-			found = name;
+			found = CAUSE_GROUP.getOrDefault(name, name);
 			if (id.startsWith("LE_ACCIDENT_")) {
 				break; // 사고가 있으면 사고가 먼저
 			}
