@@ -73,6 +73,15 @@ public class StoryService {
 		return create(result, scenes, false);
 	}
 
+	// 이미 저장된 이야기만 (AI를 부르지 않음, 없으면 null) - 로그인 안 한 공유 링크 손님용 (11/30)
+	public StoryDTO savedStory(int lifeId) {
+		StoryDTO saved = storyDao.selectStory(lifeId);
+		if (saved != null) {
+			saved.setSources(evidence.loadSources(saved.getSourceIds()));
+		}
+		return saved;
+	}
+
 	// 예전 규칙 이야기: 만든 시각이 새 규칙 적용 전 (createdAt 'YYYY-MM-DD HH24:MI', 한국 시간)
 	//   15:44 전: 1인칭 · 통계 끼워 넣기 · 장 없음 / 16:30 전: 장 사진과 글이 어긋남(18세 일 시작을 청년기에 씀, 사진 장면이 글에 없음)
 	private static final String RULE_SINCE = "2026-11-25 16:30";

@@ -234,6 +234,9 @@ public class EngineController {
 		if (life == null) {
 			return ResponseEntity.status(403).body("내 인생이 아니에요.");
 		}
+		if (engineService.hasBannedWord(req.getText())) {
+			return ResponseEntity.badRequest().body("쓸 수 없는 말이 들어 있어요."); // 금칙어 (11/30)
+		}
 		String out = engineService.saveNote(life, req.getText(), req.getAtAge());
 		if (out == null) {
 			return ResponseEntity.badRequest().body("남길 글이 없거나 지금은 남길 수 없어요.");
@@ -281,6 +284,10 @@ public class EngineController {
 			return ResponseEntity.status(403).body("내 인생이 아니에요.");
 		}
 		// 큰돈 드는 선택지인데 돈이 모자라면 (대출로도 안 되면) 고를 수 없음
+		// 반려동물 이름 등 직접 쓴 글에 금칙어 (11/30)
+		if (engineService.hasBannedWord(req.getText())) {
+			return ResponseEntity.badRequest().body("쓸 수 없는 말이 들어 있어요.");
+		}
 		String blocked = engineService.choiceBlocked(life, req.getChoiceId());
 		if (blocked != null) {
 			return ResponseEntity.badRequest().body(blocked);

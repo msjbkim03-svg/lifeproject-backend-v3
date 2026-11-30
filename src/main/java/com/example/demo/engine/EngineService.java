@@ -1437,6 +1437,13 @@ public class EngineService {
 		Map<String, Object> out = new HashMap<>();
 		out.put("born", engineDao.selectLiveBorn(n));
 		out.put("died", engineDao.selectLiveDied(n));
+		// 11/30 지구본 실시간 유저: 지금 플레이 중인 인생(사는 나라 위치) + 오늘 숫자 (표가 없거나 오류여도 목록은 그대로)
+		try {
+			out.put("now", engineDao.selectLiveNow(30));
+			out.put("counts", engineDao.selectLiveCounts());
+		} catch (RuntimeException e) {
+			out.put("now", new ArrayList<LiveLifeDTO>());
+		}
 		return out;
 	}
 
@@ -4370,6 +4377,35 @@ public class EngineService {
 
 	// 잠시 멈춤에 적은 한 줄 (원작 reflect): 200자까지, 따옴표로 감싸 인생 기록에 남김 (DB 구조 그대로, LIFE_EVENT_LOG 한 줄)
 	//   atAge: 화면이 보고 있는 나이 (서버 나이와 한 살 차이까지만, 없으면 지금 나이)
+	// 금칙어가 들어 있는지 (띄어쓰기·대소문자 무시, 마을 채팅·추모관과 같은 기준) - 끝난 인생은 공유 링크로 남에게도 보여서 (11/30)
+	//   목록은 10초 동안 서버 메모리에 보관 (관리자가 추가·삭제하면 10초 안에 반영)
+	private volatile List<String> bannedCache = List.of();
+	private volatile long bannedAt = 0L;
+
+	public boolean hasBannedWord(String text) {
+		if (text == null || text.isBlank()) {
+			return false;
+		}
+		long now = System.currentTimeMillis();
+		if (now - bannedAt > 10000L) {
+			try {
+				List<String> words = engineDao.selectBannedWords();
+				bannedCache = words == null ? List.of() : words;
+			} catch (RuntimeException e) {
+				// 표를 못 읽으면 예전 목록으로 검사
+			}
+			bannedAt = now;
+		}
+		String plain = text.replaceAll("\\s", "").toLowerCase();
+		for (String word : bannedCache) {
+			String w = word == null ? "" : word.replaceAll("\\s", "").toLowerCase();
+			if (!w.isEmpty() && plain.contains(w)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public String saveNote(LifeDTO life, String text, Integer atAge) {
 		if (text == null || !"PLAYING".equals(life.getStatus())) {
 			return null;
