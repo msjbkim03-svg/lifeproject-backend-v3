@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.http.ResponseEntity;
+
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -18,8 +20,13 @@ public class AiController {
 		this.ai = ai;
 	}
 
+	// 부를 때마다 Gemini 한도를 쓰고 모델 상태도 보여 줘서, 이 컴퓨터(localhost)에서 연 것만 받음 (11/30 동현님)
 	@GetMapping("/api/ai/ping")
-	public ResponseEntity<?> ping() {
+	public ResponseEntity<?> ping(HttpServletRequest request) {
+		String ip = request.getRemoteAddr();
+		if (!("127.0.0.1".equals(ip) || "0:0:0:0:0:0:0:1".equals(ip) || "::1".equals(ip))) {
+			return ResponseEntity.status(403).body("AI 점검은 서버 컴퓨터에서만 열 수 있어요.");
+		}
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("model", ai.model());
 		long t0 = System.currentTimeMillis();

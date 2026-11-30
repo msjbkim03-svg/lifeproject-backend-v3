@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Mapper;
 @Mapper
 public interface EngineDao {
 	String selectNow();
+	List<String> selectBannedWords(); // 금칙어 목록 (잠시 멈춤 한 줄 · 반려동물 이름 검사, 11/30)
 
 	// C02 출생
 	List<CountryStatDTO> selectBirthCountries(int decade);
@@ -79,6 +80,8 @@ public interface EngineDao {
 	// 메인 실시간 목록 (실제 플레이어): 방금 시작된 인생 · 방금 끝난 인생
 	List<LiveLifeDTO> selectLiveBorn(int n);
 	List<LiveLifeDTO> selectLiveDied(int n);
+	List<LiveLifeDTO> selectLiveNow(int n);         // 지구본: 지금 플레이 중인 인생 (11/30)
+	Map<String, Object> selectLiveCounts();         // 지구본 아래 숫자: playing · bornToday · diedToday
 
 	// 진행 화면 '같은 해에 태어난 사람들' (실제 플레이어 또래, 최대 4명)
 	List<LiveLifeDTO> selectRealPeers(Map<String, Object> cond);

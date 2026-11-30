@@ -5,8 +5,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.commons.JwtUtil;
+import com.example.demo.engine.EngineService;
 import com.example.demo.result.ResultDTO;
 import com.example.demo.result.ResultService;
 import com.example.demo.story.AiCaller;
@@ -16,10 +19,14 @@ public class QaController {
 
 	private final QaService qaService;
 	private final ResultService resultService;	// C18 결과(요약 + 인생 기록)를 근거로 씀
+	private final EngineService engineService;	// 내 인생인지 확인 (비회원 주인)
+	private final JwtUtil jwtUtil;
 
-	public QaController(QaService qaService, ResultService resultService) {
+	public QaController(QaService qaService, ResultService resultService, EngineService engineService, JwtUtil jwtUtil) {
 		this.qaService = qaService;
 		this.resultService = resultService;
+		this.engineService = engineService;
+		this.jwtUtil = jwtUtil;
 	}
 
 	// 지난 질문·답변 목록  GET /api/qa/{lifeId}
@@ -38,7 +45,9 @@ public class QaController {
 
 	// C20 질문하기  POST /api/qa/{lifeId}   { "question": "..." }
 	@PostMapping("/api/qa/{lifeId}")
-	public ResponseEntity<?> ask(@PathVariable int lifeId, @RequestBody QaRequestDTO req) {
+	//   AI 호출이라 로그인 회원 또는 그 인생의 주인(비회원은 guestToken)만 (공개 링크로 남이 무료 한도를 쓰지 않게, 11/30 동현님)
+	public ResponseEntity<?> ask(@PathVariable int lifeId, @RequestBody QaRequestDTO req,
+			@RequestHeader(value = "Authorization", required = false) String auth) {
 
 		// 1. 끝난 인생인지 확인 (공유받은 끝난 인생에도 물어볼 수 있음)
 		ResultDTO result = resultService.getResult(lifeId);
@@ -47,6 +56,12 @@ public class QaController {
 		}
 		if (!"ENDED".equals(result.getStatus())) {
 			return ResponseEntity.badRequest().body("인생이 끝나야 질문할 수 있어요.");
+		}
+
+		// 1-1. 로그인 회원이거나 내 인생이어야 함
+		Integer memberId = jwtUtil.memberIdOfHeader(auth);
+		if (memberId == null && !engineService.isMyLife(lifeId, null, req.getGuestToken())) {
+			return ResponseEntity.status(403).body("로그인하면 이 사람에게 직접 물어볼 수 있어요.");
 		}
 
 		// 2. 질문 확인 (빈 질문, 너무 긴 질문, 질문 수 제한)

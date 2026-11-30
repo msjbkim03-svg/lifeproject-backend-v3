@@ -11,6 +11,7 @@ public class StoryDTO {
 	private List<SourceDTO> sources;	// 근거 출처 목록 (이야기 속 [번호] 순서)
 	private boolean fallback;	// true = AI가 안 돼서 인생 기록 줄로 엮은 이야기 (저장 안 함)
 	private String notice;		// fallback 일 때 화면 안내 (AI가 안 된 까닭)
+	private boolean needLogin;	// true = 로그인하면 AI 이야기를 만들 수 있음 (공유받은 비회원, 11/30)
 
 	public int getLifeId() {
 		return lifeId;
@@ -66,5 +67,13 @@ public class StoryDTO {
 
 	public void setNotice(String notice) {
 		this.notice = notice;
+	}
+
+	public boolean isNeedLogin() {
+		return needLogin;
+	}
+
+	public void setNeedLogin(boolean needLogin) {
+		this.needLogin = needLogin;
 	}
 }

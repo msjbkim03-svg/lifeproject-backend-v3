@@ -3,6 +3,11 @@
 	"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.example.demo.engine.EngineDao">
 
+	<!-- 금칙어 목록 (잠시 멈춤 한 줄 · 반려동물 이름 검사용, 마을 채팅과 같은 BANNED_WORD 표, 11/30) -->
+	<select id="selectBannedWords" resultType="string">
+		SELECT WORD FROM BANNED_WORD
+	</select>
+
 	<!-- DB 연결 테스트 -->
 	<select id="selectNow" resultType="string">
 		SELECT TO_CHAR(SYSDATE, 'YYYY-MM-DD HH24:MI:SS') FROM dual
@@ -692,6 +697,37 @@
 			ORDER BY l.CREATED_AT DESC
 		)
 		WHERE ROWNUM &lt;= #{n}
+	</select>
+
+	<!-- 메인 지구본 '태어남' (11/30 동현님: 실시간 유저 기준): 지금 플레이 중인 인생 (10분 안에 한 해라도 진행한 것) n개
+	     위치는 지금 사는 나라 (이민 갔으면 그 나라), agoSec = 마지막으로 진행한 지 몇 초 -->
+	<select id="selectLiveNow" parameterType="int" resultType="com.example.demo.engine.LiveLifeDTO">
+		SELECT * FROM (
+			SELECT l.LIFE_ID         AS lifeId,
+			       l.NAME            AS name,
+			       l.GENDER          AS gender,
+			       l.CURRENT_COUNTRY AS countryCode,
+			       c.NAME_KO         AS countryName,
+			       l.BIRTH_YEAR      AS birthYear,
+			       l.STATUS          AS status,
+			       l.CURRENT_AGE     AS currentAge,
+			       ROUND((SYSDATE - l.LAST_PLAYED_AT) * 86400) AS agoSec
+			FROM LIFE l
+			LEFT JOIN COUNTRY c ON c.COUNTRY_CODE = l.CURRENT_COUNTRY
+			WHERE l.STATUS = 'PLAYING'
+			  AND l.LAST_PLAYED_AT &gt; SYSDATE - 10 / 1440
+			ORDER BY l.LAST_PLAYED_AT DESC
+		)
+		WHERE ROWNUM &lt;= #{n}
+	</select>
+
+	<!-- 메인 지구본 아래 숫자: 지금 플레이 중(10분 안) · 오늘(한국 날짜) 태어난 인생 · 오늘 떠난 인생 (DB 시각은 UTC → +9시간) -->
+	<select id="selectLiveCounts" resultType="map">
+		SELECT
+			(SELECT COUNT(*) FROM LIFE WHERE STATUS = 'PLAYING' AND LAST_PLAYED_AT &gt; SYSDATE - 10 / 1440) AS "playing",
+			(SELECT COUNT(*) FROM LIFE WHERE CREATED_AT &gt;= TRUNC(SYSDATE + 9 / 24) - 9 / 24) AS "bornToday",
+			(SELECT COUNT(*) FROM LIFE WHERE STATUS = 'ENDED' AND ENDED_AT &gt;= TRUNC(SYSDATE + 9 / 24) - 9 / 24) AS "diedToday"
+		FROM dual
 	</select>
 
 	<!-- 메인 '방금 끝난 인생': 세상을 떠난 인생 최근 n개 -->
