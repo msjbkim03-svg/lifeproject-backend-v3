@@ -15,13 +15,11 @@ import com.example.demo.commons.JwtUtil;
 @RestController
 public class EngineController {
 
-	private final EngineDao engineDao;
 	private final EngineService engineService;
 	private final JwtUtil jwtUtil;
 
 	// 생성자 주입: 스프링이 객체를 만들 때 EngineDao, EngineService, JwtUtil을 넣어줌
-	public EngineController(EngineDao engineDao, EngineService engineService, JwtUtil jwtUtil) {
-		this.engineDao = engineDao;
+	public EngineController(EngineService engineService, JwtUtil jwtUtil) {
 		this.engineService = engineService;
 		this.jwtUtil = jwtUtil;
 	}
@@ -38,12 +36,6 @@ public class EngineController {
 		} catch (Exception e) {
 			return null; // 만료·위조된 토큰
 		}
-	}
-
-	// DB 연결 테스트
-	@GetMapping("/api/test/db")
-	public String dbTest() {
-		return "DB 연결 성공: " + engineDao.selectNow();
 	}
 
 	// C02 랜덤 출생  POST /api/engine/birth  { decade, guestToken }
