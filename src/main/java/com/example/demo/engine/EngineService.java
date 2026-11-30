@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.demo.event.EventDAO;
 import com.example.demo.event.EventService;
+import com.example.demo.event.dto.DestinationDTO;
 import com.example.demo.event.dto.EventChoiceDTO;
 import com.example.demo.event.dto.EventResultDTO;
 import com.example.demo.quest.QuestJudgeService;
@@ -526,6 +527,17 @@ public class EngineService {
 		life.setRegionCode(s == null ? null : s.getRegionCode());
 		if (s != null && s.getNameKo() != null) {
 			life.setCountryName(s.getNameKo());
+		}
+		// 신원 기록 '출생' 칸: 이민 가도 태어난 나라 이름 (예전엔 사는 나라 이름이 나와서 국기와 어긋남, 11/30 동현님)
+		if (life.getBirthCountry() == null || life.getBirthCountry().equals(life.getCurrentCountry())) {
+			life.setBirthCountryName(life.getCountryName());
+		} else {
+			LifeDTO born = new LifeDTO(); // 태어난 나라·태어난 해 통계에서 이름만 (캐시 공유)
+			born.setCurrentCountry(life.getBirthCountry());
+			born.setBirthYear(life.getBirthYear());
+			born.setCurrentAge(0);
+			CountryStatDTO bs = yearStat(born);
+			life.setBirthCountryName(bs == null ? null : bs.getNameKo());
 		}
 		// 일하는 중이면 그 일의 산업 (윤아님 마을 일터 그림: 논밭 · 공장 · 사무실·가게)
 		JobDTO nowJob = life.getJobId() == null ? null : findJob(life.getJobId());
@@ -1731,7 +1743,7 @@ public class EngineService {
 			return null;
 		}
 		// 엔진 선택지(C06-4)를 아직 안 골랐으면 진행 안 함 (화면은 409 → 다시 불러오기 → 선택 창이 다시 뜸)
-		if (engineChoiceWaiting(life)) {
+		if (engineChoiceWaiting(life) || shopMigWaiting(life)) {
 			return null;
 		}
 		// 같은 해를 두 번 진행하지 않게 이 인생 줄을 잠금 (버튼 연타·자동 진행이 겹쳐도 한 번만 진행)
@@ -2301,6 +2313,8 @@ public class EngineService {
 
 	// 끝날 때 상태로 판정하는 퀘스트 (이민·재산·행복)가 지금 조건을 채우는지 (11/23: 진행 중에도 달성 표시)
 	//   판정식은 QuestJudgeService.judgeOne 과 같음 (MIGRATE · ASSETS · HAPPINESS)
+	private static final int QUEST_OLD_AGE = 65; // 행복한 노후 퀘스트의 '노후' 나이 (퀘스트 설명과 같음)
+
 	private boolean questNow(LifeDTO life, LifeQuestDTO q) {
 		String type = q.getQuestType(), target = q.getTargetValue();
 		if (type == null) {
@@ -2310,10 +2324,12 @@ public class EngineService {
 			switch (type) {
 			case "MIGRATE":
 				return life.getBirthCountry() != null && !life.getBirthCountry().equals(life.getCurrentCountry());
-			case "ASSETS":
-				return target != null && life.getAssets() >= Double.parseDouble(target);
-			case "HAPPINESS":
-				return target != null && life.getHappiness() >= Double.parseDouble(target);
+			case "ASSETS": // 돈을 번 적이 있어야 (11/30: 태어나자마자 죽어도 '빚 없이' 달성되던 것, QuestJudgeService 평균 소득 > 0 과 맞춤)
+				//   진행 중엔 일한 적 있음(jobStatus 가 생김) 또는 올해 소득으로 봄
+				return target != null && (life.getIncome() > 0 || life.getJobStatus() != null)
+						&& life.getAssets() >= Double.parseDouble(target);
+			case "HAPPINESS": // '행복한 노후': 65세 이상 살고 끝날 때 행복 N 이상 (11/30: 아기 때도 '지금 달성 중'이 뜨던 것)
+				return target != null && life.getCurrentAge() >= QUEST_OLD_AGE && life.getHappiness() >= Double.parseDouble(target);
 			default:
 				return false;
 			}
@@ -2854,6 +2870,15 @@ public class EngineService {
 		addDo(items, did, age, cash, "DO_CHECKUP", "건강검진", "건강 +3", med * 0.02, age >= 30);
 		addDo(items, did, age, cash, "DO_COURSE", "강좌·학원 등록", "지식 +4", med * 0.05, age >= 15);
 		addDo(items, did, age, cash, "DO_REMODEL", "집 수리·인테리어", "행복 +5", med * 0.25, owns.contains("HOUSE"));
+		// 이민 가기 (11/30 동현님): 비용은 갈 나라에 따라 (migCost), 행복 −2 · 관계 −4, 갈 나라는 피란과 같은 목적지 창에서
+		//   18세부터, 돈 쓰기로는 한 인생에 한 번만 (피란·해외 취업 같은 이벤트 이민은 따로), 수감 중·다른 선택을 기다리는 중엔 안 보임
+		//   목록 값은 후보 중 가장 싼 나라 기준 → 이 돈이 없으면 '돈이 모자라요'
+		boolean migShow = age >= 18 && !inPrison(life) && life.getPendingEventId() == null && !shopMigWaiting(life)
+				&& !engineChoiceWaiting(life) && !engState(life).shopMig;
+		double migMin = migShow ? migMinCost(life, stat, age) : 0;
+		addDo(items, did, age, cash, "DO_MIGRATE", "이민 가기",
+				"이 돈부터 · 잘사는 나라일수록 비싸요 (그 나라 정착 자금) · 잘사는 나라는 지식 60 또는 대졸 이상 · 행복 −2 · 관계 −4 · 한 인생에 한 번",
+				migMin, migShow && migMin > 0);
 
 		// 여유 자금 굴리기
 		String now = investNow(life, stat);
@@ -2965,6 +2990,12 @@ public class EngineService {
 			}
 			owns.add(code);
 			text = OWN_NAME.get(code) + josa(OWN_NAME.get(code)) + " 샀다. (−" + won(life, it.getPrice()) + ")";
+		} else if ("DO_MIGRATE".equals(itemId)) {
+			// 이민 가기: 여기서는 '가기로 함'만 표시하고, 돈·능력치·나라는 목적지를 고를 때 (chooseShopDestination)
+			//   기다리는 동안 한 해 진행은 409로 막힘 → 화면이 다시 불러오면 목적지 창이 뜸
+			engState(life).migAt = age;
+			text = "이민을 가기로 했다. 어느 나라로 갈지 고른다.";
+			doneThisYear.computeIfAbsent(life.getLifeId(), k -> new ConcurrentHashMap<>()).put(itemId, life.getCurrentAge());
 		} else {
 			life.setAssets(life.getAssets() - it.getPrice());
 			switch (itemId) {
@@ -5656,6 +5687,9 @@ public class EngineService {
 	// '떠난다'를 고른 뒤 후보 나라 중 하나를 고르면: 구역 효과(윤아님 applyDestination) + 사는 나라 변경
 	@Transactional
 	public LifeDTO chooseDestination(LifeDTO life, String countryCode) {
+		if (life.getPendingEventId() == null && shopMigWaiting(life) && countryCode != null) {
+			return chooseShopDestination(life, countryCode); // 돈 쓰기 '이민 가기'
+		}
 		if (!life.getStatus().equals("PLAYING") || life.getPendingEventId() == null || countryCode == null) {
 			return null;
 		}
@@ -5688,6 +5722,198 @@ public class EngineService {
 		list.add(r);
 		life.setEvents(list);
 
+		engineDao.updateLifeYear(life);
+		fillRegion(life);
+		return life;
+	}
+
+	// ================= C06 돈 쓰기 '이민 가기' (11/30 동현님) =================
+	// 피란 '떠난다'와 같은 흐름(목적지 창 + 구역 효과, 윤아님 applyDestination), 값은 스스로 가는 이민이라
+	//   행복 −2 · 관계 −4(해외 취업 이벤트와 같음) (11/30 동현님)
+	//   비용 (11/30 동현님 3차: 소득은 새 나라 GDP를 따라가서, 고향 기준 비용이면 가난한 나라 → 부자 나라가 몇 달 만에 회수됨)
+	//     = max(지금 사는 나라 중위 소득 반년치, 갈 나라 중위 소득 반년치 = 정착 자금)
+	//     비슷하거나 가난한 나라로는 고향 반년치, 잘사는 나라로는 '고향 반년치 × 소득 차이'
+	//     (11/30 시뮬 200회: 3개월치일 땐 필리핀→키프로스가 고향 연봉 1.3년치로 싸서 반년치로 올림 → 약 2.6년치)
+	//   상위·중상위 구역(잘사는 나라)은 지식 60 이상이거나 대학 졸업 이상이어야 후보에 나옴 (비자 문턱, 11/30 동현님)
+	//   돈 쓰기로 가는 이민은 한 인생에 한 번 (EngState.shopMig, 기록 문장 '(이민 비용 −'으로 되살림)
+	private static final double MIG_BASE = 0.5;
+	private static final double MIG_SETTLE = 0.5;
+	private static final double MIG_KNOW = 60;
+	private static final String[] MIG_TIER = { "상위", "중상위", "중위", "중하위", "하위" }; // 윤아님 목적지 구역과 같은 이름
+
+	// 이 나라로 가는 이민 비용 (달러, 화면에선 한국 체감 원)
+	private double migCost(LifeDTO life, CountryStatDTO stat, DestinationDTO d, int age) {
+		double home = medIncome(life.getCurrentCountry(), stat) * MIG_BASE;
+		LifeDTO there = new LifeDTO(); // 갈 나라 그해 통계 (캐시 공유)
+		there.setCurrentCountry(d.getCountryCode());
+		there.setBirthYear(life.getBirthYear());
+		there.setCurrentAge(age);
+		CountryStatDTO ts = yearStat(there);
+		double settle = ts == null ? 0 : medIncome(d.getCountryCode(), ts) * MIG_SETTLE;
+		return Math.max(home, settle);
+	}
+
+	// 구역 번호 0(상위) ~ 4(하위): 윤아님 applyDestination 과 같은 '순위 × 5 ÷ 후보 수'
+	private static int migTier(int i, int n) {
+		return Math.min(4, i * 5 / n);
+	}
+
+	// 잘사는 나라(상위·중상위 구역)로 갈 자격: 지식 60 이상 또는 대학 졸업 이상
+	private boolean migQualified(LifeDTO life) {
+		String edu = life.getEduLevel();
+		// 대학원(GRAD)은 다니는 중이어도 대학은 마친 것, 대학(UNI)은 졸업했을 때만
+		boolean grad = "GRAD".equals(edu) || "UNI".equals(edu) && "GRADUATED".equals(life.getSchoolStatus());
+		return life.getKnowledge() >= MIG_KNOW || grad;
+	}
+
+	private boolean migAllowed(LifeDTO life, int tier) {
+		return tier >= 2 || migQualified(life);
+	}
+
+	// 갈 수 있는 나라 전체 (윤아님 DAO, 읽기만): 지금 사는 나라는 빠지고 GDP 순
+	//   나라·연대마다 한 번만 조회 (돈 쓰기 목록을 만들 때마다 부르므로, 집 사기 판정 등에서도)
+	private final Map<String, List<DestinationDTO>> migCandCache = new ConcurrentHashMap<>();
+
+	private List<DestinationDTO> migCands(LifeDTO life, int age) {
+		int decade = (life.getBirthYear() + age) / 10 * 10;
+		return migCandCache.computeIfAbsent(life.getCurrentCountry() + "_" + decade, k -> {
+			List<DestinationDTO> all = eventDao.selectMigrateCandidates(life.getCurrentCountry(), decade);
+			return all == null ? new ArrayList<>() : all;
+		});
+	}
+
+	// 돈 쓰기 목록에 보일 값: 갈 수 있는 나라 중 가장 싼 곳 기준 (후보가 없으면 0 → 안 보임)
+	private double migMinCost(LifeDTO life, CountryStatDTO stat, int age) {
+		double min = 0;
+		List<DestinationDTO> all = migCands(life, age);
+		for (int i = 0; i < all.size(); i++) {
+			if (!migAllowed(life, migTier(i, all.size()))) {
+				continue;
+			}
+			double c = migCost(life, stat, all.get(i), age);
+			if (min == 0 || c < min) {
+				min = c;
+			}
+		}
+		return min;
+	}
+
+	// 목적지 창 후보: 윤아님 pickDestinations 처럼 GDP 5구역에서 한 곳씩, 단 비용을 낼 수 있고 자격이 되는 나라만
+	//   + 나라별 비용을 화면에 같이 보냄
+	private void shopMigPicks(LifeDTO life, int age) {
+		CountryStatDTO stat = yearStat(life);
+		long cash = shop(life).getCash();
+		List<DestinationDTO> all = migCands(life, age);
+		List<List<DestinationDTO>> tiers = new ArrayList<>();
+		for (int g = 0; g < 5; g++) {
+			tiers.add(new ArrayList<>());
+		}
+		Map<String, Long> costs = new HashMap<>();
+		for (int i = 0; i < all.size(); i++) {
+			DestinationDTO d = all.get(i);
+			int g = migTier(i, all.size());
+			if (!migAllowed(life, g)) {
+				continue; // 잘사는 나라는 자격이 있어야
+			}
+			long c = Math.round(migCost(life, stat, d, age));
+			if (c <= cash) {
+				tiers.get(g).add(d);
+				costs.put(d.getCountryCode(), c);
+			}
+		}
+		List<DestinationDTO> picks = new ArrayList<>();
+		Map<String, Long> shown = new HashMap<>();
+		for (int g = 0; g < 5; g++) {
+			List<DestinationDTO> t = tiers.get(g);
+			if (t.isEmpty()) {
+				continue; // 이 구역엔 갈 돈이 되는 나라가 없음
+			}
+			DestinationDTO d = t.get(random.nextInt(t.size()));
+			d.setTier(g + 1);
+			d.setTierName(MIG_TIER[g]);
+			picks.add(d);
+			shown.put(d.getCountryCode(), costs.get(d.getCountryCode()));
+		}
+		if (picks.isEmpty()) {
+			engState(life).migAt = null; // 그새 돈이 줄어 갈 곳이 없음 → 대기를 풀어 진행이 막히지 않게
+			return;
+		}
+		life.setNeedDestination(true);
+		life.setDestinations(picks);
+		life.setDestCosts(shown);
+	}
+
+	private boolean shopMigWaiting(LifeDTO life) {
+		if (life == null || !"PLAYING".equals(life.getStatus())) {
+			return false;
+		}
+		EngState s = engStates.get(life.getLifeId());
+		if (s == null || s.migAt == null) {
+			return false;
+		}
+		if (s.migAt < life.getCurrentAge() - 1) {
+			s.migAt = null; // 오래된 대기 (한 해가 이미 지나감)
+			return false;
+		}
+		return true;
+	}
+
+	private LifeDTO chooseShopDestination(LifeDTO life, String countryCode) {
+		EngState s = engState(life);
+		int age;
+		synchronized (s) {
+			if (s.migAt == null) {
+				return null; // 연타: 이미 처리됨
+			}
+			age = s.migAt;
+			// 비용: 고른 나라 기준 (migCost), 쓸 수 있는 돈(집 계약금은 뺌)보다 비싸면 못 감 (대기는 그대로)
+			DestinationDTO to = null;
+			List<DestinationDTO> cands = migCands(life, age);
+			for (int i = 0; i < cands.size(); i++) {
+				if (cands.get(i).getCountryCode().equals(countryCode) && migAllowed(life, migTier(i, cands.size()))) {
+					to = cands.get(i);
+				}
+			}
+			if (to == null) {
+				return null; // 후보가 아니거나 자격이 안 되는 나라
+			}
+			long cost = Math.round(migCost(life, yearStat(life), to, age));
+			if (cost > shop(life).getCash()) {
+				return null; // 돈이 모자람
+			}
+			EventResultDTO r = eventService.applyDestination(life, countryCode, age, "LE_MIGRATE_WORK");
+			if (r == null) {
+				return null; // 후보가 아닌 나라 (대기는 그대로)
+			}
+			life.setAssets(life.getAssets() - cost);
+			book(life, "이민 비용", -cost);
+			// 행복·관계는 사건 효과에 더해서 기록 칩에도 보이게, 비용은 기록 문장 끝에
+			r.setEffHappiness(r.getEffHappiness() - 2);
+			r.setEffRelation(r.getEffRelation() - 4);
+			if (r.getLogText() != null) { // '(이민 비용 −' 은 EngState.shopMig 되살리는 표시라 늘 붙임
+				r.setLogText(r.getLogText() + " (이민 비용 −" + won(life, cost) + ")");
+			}
+			applyEvent(life, r, age, null); // MIGRATE → 사는 나라 변경, 경험 MIGRATE_나라, 기록
+			// 대기 풀기·한 번 표시는 저장이 끝난 뒤에 (중간에 오류가 나서 되돌려지면 다시 고를 수 있게, 연타는 synchronized 로 막음)
+			s.migAt = null;
+			s.shopMig = true; // 돈 쓰기 이민은 한 인생에 한 번
+			fixStats(life);
+			List<EventResultDTO> list = new ArrayList<>();
+			list.add(r);
+			life.setEvents(list);
+		}
+		// 나라가 바뀌면 직업 제안도 새 나라 기준으로 (chooseDestination 과 같음)
+		String newStage = stageOf(life);
+		if (newStage != null && !newStage.equals(life.getStageCode())) {
+			life.setStageCode(newStage);
+			life.setFocusCode(null);
+			life.setNeedFocus(true);
+			life.setFocusOptions(focusOptions(newStage, life));
+		}
+		showOffers(life, yearStat(life));
+		life.setNeedDestination(false);
+		life.setDestinations(null);
+		life.setDestCosts(null);
 		engineDao.updateLifeYear(life);
 		fillRegion(life);
 		return life;
@@ -5811,6 +6037,9 @@ public class EngineService {
 		}
 		if (life.getPendingEventId() == null) {
 			restoreEngineChoice(life); // 엔진 선택지 (서버 메모리에 기다리는 게 있으면)
+			if (shopMigWaiting(life)) { // 돈 쓰기 '이민 가기' → 목적지 창 (비용을 낼 수 있는 나라만, 나라별 비용 표시)
+				shopMigPicks(life, engState(life).migAt);
+			}
 			return;
 		}
 		// '떠난다'는 이미 골랐고 목적지만 남았으면 → 목적지 창 (후보는 다시 뽑음, 고를 때는 전체 후보 안에서 확인)
@@ -6398,6 +6627,8 @@ public class EngineService {
 		Integer careUntil;  // 어린이집 비용을 내는 마지막 나이
 		double careCost;    // 어린이집 비용 (한 해)
 		Integer lastLife;   // 마지막 삶의 갈림길 나이 (2년에 하나까지)
+		Integer migAt;      // 돈 쓰기 '이민 가기'를 누른 나이 (목적지를 고를 때까지 기다림, 11/30)
+		boolean shopMig;    // 돈 쓰기로 이민을 이미 갔음 (한 인생에 한 번, 기록 '(이민 비용 −' 으로 되살림)
 		int candK;          // 지금 만나는(결혼한) 사람 번호
 		boolean wedFrozen;  // 결혼 중이면 true (만남이 나와도 배우자가 바뀌지 않게)
 		String estateNote;  // 부모님 별세 문장 뒤에 붙일 유산 문장 (applyEvent)
@@ -6454,6 +6685,9 @@ public class EngineService {
 				}
 				if (lt.contains("결혼식을 올렸다")) {
 					s.wedFrozen = true;
+				}
+				if (lt.contains("(이민 비용 −")) {
+					s.shopMig = true; // 돈 쓰기 '이민 가기'로 간 적 있음
 				}
 				// 결혼이 끝남: 이혼 · 부부의 '각자의 길' · 부부 위기 끝에 '헤어졌다' · 사별 ('떠나보냈다'는 '떠나보내'로 안 잡혔음)
 				boolean lover = lt.contains("연인");

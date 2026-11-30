@@ -4,6 +4,7 @@ import com.example.demo.event.dto.DestinationDTO;
 import com.example.demo.event.dto.EventResultDTO;
 
 import java.util.List;
+import java.util.Map;
 
 public class LifeDTO {
 	private int lifeId;	// 인생 번호
@@ -52,6 +53,8 @@ public class LifeDTO {
 	private List<LifeQuestDTO> quests;	// [화면용] 이 인생에서 고른 퀘스트 (진행 화면 퀘스트 칸)
 	private String countryName;	// [화면용] 나라 이름
 	private String histName;	// [화면용] 당시 국가명
+	private String birthCountryName;	// [화면용] 태어난 나라 이름 (이민 가도 그대로, 11/30)
+	private Map<String, Long> destCosts;	// [화면용] 돈 쓰기 이민: 목적지별 비용 (달러, 나라 코드 → 비용, 11/30)
 	private Double lifeExpectancy;	// [화면용] 기대수명
 	private Double infantMortality;	// [화면용] 영아사망률
 	private Double u5Mortality;	// [화면용] 5세 미만 사망률(‰) - 잠시 멈춤 5세 문장 (원작 reflect)
@@ -434,6 +437,22 @@ public class LifeDTO {
 
 	public void setJobName(String jobName) {
 		this.jobName = jobName;
+	}
+
+	public Map<String, Long> getDestCosts() {
+		return destCosts;
+	}
+
+	public void setDestCosts(Map<String, Long> destCosts) {
+		this.destCosts = destCosts;
+	}
+
+	public String getBirthCountryName() {
+		return birthCountryName;
+	}
+
+	public void setBirthCountryName(String birthCountryName) {
+		this.birthCountryName = birthCountryName;
 	}
 
 	public String getCountryName() {
