@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,7 @@ public class MemorialService {
 
 	private static final int PAGE_SIZE = 12;
 	private static final int MAX_TEXT = 100;
+	private static final long VIEW_GAP_MS = 24 * 60 * 60 * 1000L; // 같은 사람은 하루에 한 번만 조회수 +1 (11/30)
 
 	private static final Map<String, String> OWN_NAMES = Map.of(
 			"PHONE", "전화기", "CELL", "휴대폰", "BIKE", "자전거", "MOTO", "오토바이",
@@ -31,6 +33,8 @@ public class MemorialService {
 	private ResultService resultService;   // 인생 결과 (C18, 신영님 것을 불러 쓰기만)
 	private CostumeService costumeService; // 그 생에 입은 옷 (C21)
 	private ChatDAO chatDAO;               // 금칙어 목록 (BANNED_WORD, 채팅과 추모관 방명록이 같이 씀)
+	// 누가 언제 이 추모관을 봤는지 (열쇠 "글번호|m회원번호" 또는 "글번호|ip주소" → 마지막으로 센 시각) - 새로고침해도 조회수가 계속 오르지 않게
+	private final Map<String, Long> viewedAt = new ConcurrentHashMap<>();
 
 	public MemorialService(MemorialDAO dao, EngineService engineService, ResultService resultService,
 			CostumeService costumeService, ChatDAO chatDAO) {
@@ -50,7 +54,8 @@ public class MemorialService {
 	}
 
 	// 안 열린 방은 주인만 볼 수 있음 → 볼 수 없으면 null
-	public MemorialRoomDTO room(int lifeId, Integer memberId, boolean view) {
+	// viewerIp: 비회원은 IP 로 같은 사람인지 구분 (조회수 중복 방지용)
+	public MemorialRoomDTO room(int lifeId, Integer memberId, boolean view, String viewerIp) {
 		MemorialRoomDTO room = dao.selectRoom(lifeId);
 		if (room == null) return null;
 
@@ -69,7 +74,8 @@ public class MemorialService {
 
 		List<MemorialCommentDTO> comments = new ArrayList<>();
 		if (opened) {
-			if (view) {
+			// 조회수: 주인이 아니고, 같은 사람(회원 번호 또는 IP)이 하루 안에 이미 센 적이 없을 때만 +1
+			if (view && !mine && firstViewToday(room.getPostId(), memberId, viewerIp)) {
 				dao.plusViewCount(room.getPostId());
 				room.setViewCount(room.getViewCount() + 1);
 			}
@@ -108,6 +114,24 @@ public class MemorialService {
 		out.put("film", film);
 		out.put("wear", life == null ? null : costumeService.list(life).get("wear"));
 		return out;
+	}
+
+	// 이 사람이 하루 안에 처음 보는 거면 true (그리고 지금 시각을 기록), 이미 봤으면 false
+	private boolean firstViewToday(int postId, Integer memberId, String ip) {
+		String key = postId + "|" + (memberId != null ? "m" + memberId : "ip" + ip);
+		long now = System.currentTimeMillis();
+		if (viewedAt.size() > 5000) {
+			viewedAt.entrySet().removeIf(e -> now - e.getValue() > VIEW_GAP_MS); // 하루 지난 기록 정리
+		}
+		boolean[] first = { false };
+		viewedAt.compute(key, (k, last) -> {
+			if (last == null || now - last > VIEW_GAP_MS) {
+				first[0] = true;
+				return now;
+			}
+			return last;
+		});
+		return first[0];
 	}
 
 	public String open(int lifeId, int memberId, String message) {

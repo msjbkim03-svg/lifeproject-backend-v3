@@ -16,15 +16,21 @@ public class CostumeService {
 
 	private static final double DEFAULT_GDP = 10000;
 	private static final double KRW = 850.0;
-	// 탈것 6종은 어느 나라·시대에서든 가격 역전이 없도록 한국 체감 원 기준으로 고정 환산
-	// (자전거 < 오토바이 < 말 < 자동차 < 슈퍼카 < UFO)
-	private static final Map<String, Double> RIDE_TARGET_WON = Map.of(
-			"RIDE_01", 500_000.0,       // 자전거 50만 원
-			"RIDE_02", 5_000_000.0,     // 오토바이 500만 원
-			"RIDE_03", 15_000_000.0,    // 말 1,500만 원
-			"RIDE_06", 35_000_000.0,    // 자동차 3,500만 원
-			"RIDE_04", 150_000_000.0,   // 슈퍼카 1.5억 원
-			"RIDE_05", 400_000_000.0    // UFO 4억 원
+	// 탈것 가격 (11/30 변경)
+	//   UFO 만 한국 체감 10억 원으로 고정 (그 나라 물가로 환산 → 어느 나라에서든 화면에는 약 10억 원)
+	//   나머지 5종은 모자·머리·옷처럼 그 나라 1인당 GDP × 배율 ÷ 100 (달러) → 나라·시대 소득에 맞춰 달라짐
+	//   순서는 항상 자전거 < 오토바이 < 말 < 자동차 < 슈퍼카 < UFO (아래 ridePrice 가 보장)
+	private static final String UFO = "RIDE_05";
+	private static final double UFO_TARGET_WON = 1_000_000_000.0;
+	// 싼 것부터 순서대로 (이 순서가 가격 순서)
+	private static final List<String> RIDE_ORDER = List.of("RIDE_01", "RIDE_02", "RIDE_03", "RIDE_06", "RIDE_04");
+	// 배율 = 1인당 GDP 의 몇 % (한국 2020년대 1인당 GDP 약 3.3만 달러에서 예전 고정 가격과 비슷하게 맞춘 값)
+	private static final Map<String, Double> RIDE_RATE = Map.of(
+			"RIDE_01", 1.3,     // 자전거 (한국 약 50만 원)
+			"RIDE_02", 13.0,    // 오토바이 (약 500만 원)
+			"RIDE_03", 40.0,    // 말 (약 1,500만 원)
+			"RIDE_06", 92.0,    // 자동차 (약 3,500만 원)
+			"RIDE_04", 525.0    // 슈퍼카 (약 2억 원)
 	);
 
 	// DB 부위 → 마을 그림(Village costume)의 이름
@@ -63,12 +69,35 @@ public class CostumeService {
 
 	private long priceOf(CostumeLifeDTO life, CostumeDTO c) {
 		double gdp = life.getGdpPerCapita() == null ? DEFAULT_GDP : life.getGdpPerCapita();
-		Double targetWon = c.getLook() == null ? null : RIDE_TARGET_WON.get(c.getLook());
-		if (targetWon != null) {
-			double krwPerUsd = toPpp(gdp) / gdp * KRW;
-			return Math.max(1L, Math.round(targetWon / krwPerUsd));
+		String look = c.getLook();
+		if (UFO.equals(look) || RIDE_RATE.containsKey(look)) {
+			return ridePrice(look, gdp);
 		}
 		return Math.max(1L, Math.round(gdp * c.getPriceRate() / 100));
+	}
+
+	// UFO: 한국 체감 10억 원을 그 나라 물가(구매력)로 환산한 달러
+	private long ufoPrice(double gdp) {
+		double krwPerUsd = toPpp(gdp) / gdp * KRW;
+		return Math.max(1L, Math.round(UFO_TARGET_WON / krwPerUsd));
+	}
+
+	// 탈것 가격: UFO 는 고정, 나머지 5종은 GDP 기준
+	//   1) 5종을 싼 순서대로 계산하면서 앞 것보다 최소 1달러 비싸게 (반올림으로 같아지는 일 방지)
+	//   2) 가장 비싼 슈퍼카가 UFO 이상이 되는 나라가 있으면 5종을 같은 비율로 줄여 슈퍼카를 UFO 의 절반으로
+	//      (지금 배율로는 슈퍼카가 1인당 GDP 의 약 5배, UFO 는 최소 약 14배라 실제로 줄어드는 일은 없음, 안전장치)
+	private long ridePrice(String look, double gdp) {
+		long ufo = ufoPrice(gdp);
+		if (UFO.equals(look)) return ufo;
+		double top = gdp * RIDE_RATE.get("RIDE_04") / 100;
+		double scale = top >= ufo ? (ufo * 0.5) / top : 1.0;
+		long prev = 0;
+		for (String key : RIDE_ORDER) {
+			long p = Math.max(prev + 1, Math.round(gdp * RIDE_RATE.get(key) / 100 * scale));
+			if (key.equals(look)) return p;
+			prev = p;
+		}
+		return 1L;
 	}
 
 	// 목록 { assets, wear: {hair, top, hat}, items }  (wear 는 Village costume 에 그대로 넘기면 됨)

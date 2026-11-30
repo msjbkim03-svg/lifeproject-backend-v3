@@ -17,6 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.demo.commons.JwtUtil;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 // open·candle·comments 는 WebConfig 에서 LoginValidator 적용 (로그인 필요)
 @RestController
 @RequestMapping("/api/memorials")
@@ -39,10 +41,11 @@ public class MemorialController {
 	// 로그인은 선택: 토큰이 있으면 내 촛불·내 방명록 표시
 	@GetMapping("/{lifeId}")
 	// view=true: 처음 들어올 때만 조회수 +1 (방명록 쓰고 다시 불러올 때는 안 올림)
+	//   + 같은 사람(회원 번호, 비회원은 IP)은 하루에 한 번만, 주인은 안 셈 → 새로고침해도 계속 오르지 않음 (11/30)
 	public ResponseEntity<MemorialRoomDTO> room(@PathVariable int lifeId,
 			@RequestParam(defaultValue = "false") boolean view,
-			@RequestHeader(value = "Authorization", required = false) String auth) {
-		MemorialRoomDTO room = service.room(lifeId, jwt.memberIdOfHeader(auth), view);
+			@RequestHeader(value = "Authorization", required = false) String auth, HttpServletRequest request) {
+		MemorialRoomDTO room = service.room(lifeId, jwt.memberIdOfHeader(auth), view, request.getRemoteAddr());
 		if (room == null) {
 			return ResponseEntity.notFound().build();
 		}
