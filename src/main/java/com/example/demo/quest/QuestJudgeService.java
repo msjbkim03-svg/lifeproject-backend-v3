@@ -75,16 +75,16 @@ public class QuestJudgeService {
 		case "CHILD": // 자녀 N명 이상
 			return num(life.get("CHILD_COUNT")).intValue() >= Integer.parseInt(target);
 		case "INCOME_GDP": { // 태어난 나라에서 산 평생 평균 소득 ≥ 그해 1인당 GDP × N
-		    Map<String, Object> r = qDAO.selectIncomeRatio(lifeId, (String) life.get("BIRTH_COUNTRY"));
-		    if (r == null || r.get("INCOME_RATIO") == null)
-		        return false; // 태어난 나라에서 번 적 없음
-		    return num(r.get("INCOME_RATIO")).doubleValue() >= Double.parseDouble(target);
+			Map<String, Object> r = qDAO.selectIncomeRatio(lifeId, (String) life.get("BIRTH_COUNTRY"));
+			if (r == null || r.get("INCOME_RATIO") == null)
+				return false; // 태어난 나라에서 번 적 없음
+			return num(r.get("INCOME_RATIO")).doubleValue() >= Double.parseDouble(target);
 		}
 		case "ASSETS": // 돈을 번 적이 있고 마지막 재산 N 이상 (빚 없이)
 			return num(life.get("AVG_INCOME")).longValue() > 0
 					&& num(life.get("ASSETS")).doubleValue() >= Double.parseDouble(target);
-		case "HAPPINESS": // 마지막 행복 N 이상
-			return num(life.get("HAPPINESS")).doubleValue() >= Double.parseDouble(target);
+		case "HAPPINESS": // 65세 이상 살고 마지막 행복 N 이상 (노후)
+			return deathAge >= 65 && num(life.get("HAPPINESS")).doubleValue() >= Double.parseDouble(target);
 		default:
 			return false; // 모르는 타입은 미달성
 		}
