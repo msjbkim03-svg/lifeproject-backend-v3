@@ -39,8 +39,6 @@ jobs:
           key: ${{ secrets.GCP_SSH_KEY }}
           script: |
             cd ~/app
-            pkill -f '[L]ifeProject' || true
-            sleep 3
-            nohup java -Duser.timezone=Asia/Seoul -jar *.jar > nohup.out 2>&1 < /dev/null &
-            sleep 1
-            exit 0
+            sudo pkill -f '[j]ava -jar' || true
+            sleep 2
+            sudo nohup java -Duser.timezone=Asia/Seoul -jar *.jar > nohup.out 2>&1 < /dev/null &
