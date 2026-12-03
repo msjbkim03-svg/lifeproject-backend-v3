@@ -6,6 +6,7 @@ public class LifeRecordDTO {
 	private int lifeNo;          // 몇 번째 인생 (가장 오래된 인생이 1)
 	private int lifeId;          // 인생 번호 (결과 보기 /result/lifeId)
 	private String birthCountryName;  // 태어난 나라
+	private String name;         // 그 나라에서 태어난 이름 (12/03)
 	private int birthYear;       // 출생 연도
 	private Integer deathAge;    // 수명 (int 는 null 을 못 담아서 Integer)
 	private String deathCause;   // 사망 원인
@@ -21,6 +22,9 @@ public class LifeRecordDTO {
 
 	public String getBirthCountryName() { return birthCountryName; }
 	public void setBirthCountryName(String birthCountryName) { this.birthCountryName = birthCountryName; }
+
+	public String getName() { return name; }
+	public void setName(String name) { this.name = name; }
 
 	public int getBirthYear() { return birthYear; }
 	public void setBirthYear(int birthYear) { this.birthYear = birthYear; }
