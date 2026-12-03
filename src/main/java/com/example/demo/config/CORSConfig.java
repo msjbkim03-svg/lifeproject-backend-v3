@@ -10,7 +10,7 @@ public class CORSConfig implements WebMvcConfigurer{
 	@Override
 	public void addCorsMappings(CorsRegistry registry) {
 		registry.addMapping("/**")
-		.allowedOrigins("https://www.nextlife.now")
+		.allowedOrigins("https://www.nextlife.now", "http://localhost:5173")
 		.allowedMethods("*")
 		.allowedHeaders("*")
 		.exposedHeaders("New-Token");
