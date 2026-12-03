@@ -233,7 +233,7 @@ public class EngineService {
 	// 타고난 학업 재능 (원작 tal("st")): 인생마다 정해진 값, 평균 0·표준편차 1
 	private double talent(LifeDTO life) {
 		// SplittableRandom: 번호가 이웃한 인생끼리도 재능이 고르게 퍼지게 (java.util.Random은 비슷한 씨앗끼리 첫 값이 닮음)
-		// C13 학업 능력 레벨은 원작의 '타고난 학업 재능'을 올려 주는 방식 (레벨당 +0.25 표준편차)
+		// C13 학업 능력 레벨은 원작의 '타고난 학업 재능'을 올려 주는 방식 (효과 표 Lv2~5 = +0.13/0.25/0.39/0.52 표준편차, 레벨당 또래보다 높을 확률 +5%p)
 		//   → 원작 공식 그대로 지식(또래 위치)이 오르고, 지식을 통해 진학·중퇴·대학원 합격이 좋아짐
 		return new java.util.SplittableRandom(life.getLifeId() * 1000003L + 17).nextGaussian() + studyEffect(life);
 	}
@@ -5319,7 +5319,7 @@ public class EngineService {
 	}
 
 	// C13 학업 능력 효과값 = 타고난 재능에 더하는 값 (표준편차 단위)
-	//   TRAIT_LEVEL_EFFECT에 값이 있으면 그 값, 없으면 (레벨-1)×0.25 (Lv1 0 ~ Lv5 +1.0), 특성 기록이 없으면 0
+	//   TRAIT_LEVEL_EFFECT에 값이 있으면 그 값, 없으면 (레벨-1)×0.13 (Lv1 0 ~ Lv5 +0.52), 특성 기록이 없으면 0
 	// 한 인생 안에서는 바뀌지 않아서 서버 메모리에 보관 (매년 DB를 읽지 않게)
 	private final Map<Integer, Double> studyCache = new ConcurrentHashMap<>();
 
