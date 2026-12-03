@@ -17,6 +17,9 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
 
+      - name: Create secret properties
+        run: echo "${{ secrets.GCP_SECRET_KEY }}" > src/main/resources/application-secret.properties
+
       - name: Build
         run: mvn clean package -DskipTests
 
