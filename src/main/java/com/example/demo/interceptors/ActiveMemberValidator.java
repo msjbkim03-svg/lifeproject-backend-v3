@@ -65,16 +65,8 @@ public class ActiveMemberValidator implements HandlerInterceptor {
 		    return false;
 		}
 
-		// 6. 남은 시간이 1시간보다 적으면 새 토큰을 응답 헤더(New-Token)로 줌 → 게임하는 동안 로그인 자동 연장
-		//    ※ 메인 화면 자동 폴링(/api/engine/live)은 사용자 조작이 아니므로 자동 연장에서 제외
-		String uri = request.getRequestURI();
-		boolean isBackgroundPoll = "/api/engine/live".equals(uri);
-		long left = token.getExpiresAt().getTime() - System.currentTimeMillis();
-		if (!isBackgroundPoll && left < 60 * 60 * 1000) {
-			String newToken = jwt.createToken(token.getSubject(), token.getClaim("role").asString(),
-					JwtUtil.passwordVersion(member.getPassword()));
-			response.setHeader("New-Token", newToken);
-		}
+		// 6. (예전의 New-Token 자동 연장은 없앰)
+		//    Access 토큰은 30분짜리이고, 만료되면 화면이 /api/auth/refresh 로 HttpOnly 쿠키의 Refresh 토큰을 보내 새로 받음
 		return true;
 	}
 }

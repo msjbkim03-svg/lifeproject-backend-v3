@@ -8,7 +8,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.MessageMapping;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,11 +24,13 @@ import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 public class ChatController {
 	
 	private ChatService service;
-	private SimpMessagingTemplate template;
+	// 서버가 여러 대여도 같은 나라 사람 모두에게 가도록 Redis 를 거쳐 방송 (ChatBroadcaster)
+	// ※ 나에게만 가는 오류 안내(@SendToUser)는 내 연결이 있는 이 서버에서 바로 보냄
+	private ChatBroadcaster broadcaster;
 	
-	public ChatController(ChatService service, SimpMessagingTemplate template) {
+	public ChatController(ChatService service, ChatBroadcaster broadcaster) {
 		this.service = service;
-		this.template = template;
+		this.broadcaster = broadcaster;
 	}
 	
 	@MessageMapping("/chat/{countryCode}")
@@ -46,7 +47,7 @@ public class ChatController {
 		if(error != null) {
 			return Map.of("message", error);
 		}
-		template.convertAndSend("/topic/chat/" + countryCode, dto);
+		broadcaster.send("/topic/chat/" + countryCode, dto);
 		return null;
 	}
 	
@@ -78,7 +79,7 @@ public class ChatController {
 				// 다른 장소로 이동하면 이전 장소의 대기자가 즉시 당겨지고 새 장소 순번도 반영되도록 명단 브로드캐스트
 				sendPlayers(countryCode);
 			} else {
-				template.convertAndSend("/topic/chat/" + countryCode + "/move", res.getPlayer());
+				broadcaster.send("/topic/chat/" + countryCode + "/move", res.getPlayer());
 			}
 		}
 	}
@@ -110,6 +111,6 @@ public class ChatController {
 	}
 
 	private void sendPlayers(String countryCode) {
-		template.convertAndSend("/topic/chat/" + countryCode + "/players", service.players(countryCode));
+		broadcaster.send("/topic/chat/" + countryCode + "/players", service.players(countryCode));
 	}
 }

@@ -48,7 +48,8 @@ public class WebConfig implements WebMvcConfigurer {
 						"/api/members/login", // 로그인
 						"/api/members/google/**", // 구글 소셜 로그인·가입
 						"/api/members/check*", // 중복 확인
-						"/api/members/find/**"); // 아이디·비번 찾기
+						"/api/members/find/**", // 아이디·비번 찾기
+						"/api/auth/**"); // 토큰 새로 받기·로그아웃 (Authorization 헤더 대신 HttpOnly 쿠키만 봄)
 
 		// 관리자 전용 주소 (A01 회원 관리, A03 이벤트 관리, A04 관리자 메인)
 		// LoginValidator 다음에 실행돼야 함 → 맨 아래에 등록

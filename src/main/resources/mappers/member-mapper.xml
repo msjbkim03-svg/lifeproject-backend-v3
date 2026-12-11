@@ -117,7 +117,7 @@
 
 	<!-- M05·M06: 회원 번호로 1명 찾기 (비밀번호·상태 확인용) -->
 	<select id="selectById" parameterType="int" resultType="com.example.demo.member.MemberDTO">
-		SELECT MEMBER_ID, LOGIN_ID, PASSWORD, NICKNAME, EMAIL, STATUS
+		SELECT MEMBER_ID, LOGIN_ID, PASSWORD, NICKNAME, EMAIL, STATUS, MEMBER_ROLE
 		FROM MEMBER
 		WHERE MEMBER_ID = #{memberId}
 	</select>
