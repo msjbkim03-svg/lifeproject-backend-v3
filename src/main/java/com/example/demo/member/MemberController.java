@@ -15,20 +15,21 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.example.demo.commons.JwtUtil;
+import com.example.demo.auth.AuthTokens;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 @RestController
 @RequestMapping("/api/members")
 public class MemberController {
 
 	private MemberService service;
-	private JwtUtil jwtUtil;
+	private AuthTokens authTokens;
 
-	public MemberController(MemberService service, JwtUtil jwtUtil) {
+	public MemberController(MemberService service, AuthTokens authTokens) {
 		this.service = service;
-		this.jwtUtil = jwtUtil;
+		this.authTokens = authTokens;
 	}
 
 	// 회원가입 (M01)  POST /api/members
@@ -72,7 +73,8 @@ public class MemberController {
 	// 로그인 (M02)  POST /api/members/login
 	@PostMapping("/login")
 	// 같은 컴퓨터(IP)에서 같은 아이디로 5번 틀리면 그다음부터는 로봇 확인(captchaToken)이 있어야 함 (11/30)
-	public ResponseEntity<Map<String, Object>> login(@RequestBody MemberLoginDTO dto, HttpServletRequest request) {
+	public ResponseEntity<Map<String, Object>> login(@RequestBody MemberLoginDTO dto, HttpServletRequest request,
+			HttpServletResponse response) {
 		String ip = request.getRemoteAddr(); // 요청한 컴퓨터 주소 (80번 포트로 바로 받아서 진짜 접속 IP)
 
 		// 1. 로봇 확인이 필요한데 토큰이 없거나 가짜면 → 비밀번호는 검사하지 않고 돌려보냄
@@ -97,15 +99,16 @@ public class MemberController {
 
 		// 이 브라우저에서 비회원으로 하던 인생이 있으면 회원 인생으로 전환
 		boolean converted = service.convertGuestLife(member.getMemberId(), dto.getGuestToken());
-		
-		String token = jwtUtil.createToken(String.valueOf(member.getMemberId()), member.getMemberRole(),
-				JwtUtil.passwordVersion(member.getPassword()));
+
+		// Access 토큰(30분, 본문) + Refresh 토큰(14일, HttpOnly 쿠키)
+		AuthTokens.Login login = authTokens.login(member, response);
 
 		// 전환 못 했는데 비회원 인생이 남아 있음 = 회원에게 이미 진행 중인 인생이 있음 → 화면이 어느 쪽을 할지 물어봄
 		boolean guestPending = !converted && service.hasGuestLife(dto.getGuestToken());
 
 		return ResponseEntity.ok(Map.of(
-				"token", token,
+				"token", login.accessToken(),
+				"loginExpiresAt", login.loginExpiresAt(),
 				"nickname", member.getNickname(),
 				"memberRole", member.getMemberRole(),
 				"guestConverted", converted,
@@ -116,7 +119,8 @@ public class MemberController {
 	// - 이미 가입된 이메일이면 바로 JWT 토큰 발급 (needJoin: false)
 	// - 처음 온 구글 계정이면 추가 정보(닉네임·전화번호·약관동의) 입력 요청 (needJoin: true)
 	@PostMapping("/google/login")
-	public ResponseEntity<Map<String, Object>> googleLogin(@RequestBody Map<String, String> body) {
+	public ResponseEntity<Map<String, Object>> googleLogin(@RequestBody Map<String, String> body,
+			HttpServletResponse response) {
 		String credential = body.get("credential");
 		String guestToken = body.get("guestToken");
 
@@ -149,13 +153,13 @@ public class MemberController {
 
 		// 이미 가입된 구글 회원 → 일반 로그인과 동일하게 비회원 인생 전환 + JWT 발급
 		boolean converted = service.convertGuestLife(member.getMemberId(), guestToken);
-		String token = jwtUtil.createToken(String.valueOf(member.getMemberId()), member.getMemberRole(),
-				JwtUtil.passwordVersion(member.getPassword()));
+		AuthTokens.Login login = authTokens.login(member, response);
 		boolean guestPending = !converted && service.hasGuestLife(guestToken);
 
 		return ResponseEntity.ok(Map.of(
 				"needJoin", false,
-				"token", token,
+				"token", login.accessToken(),
+				"loginExpiresAt", login.loginExpiresAt(),
 				"nickname", member.getNickname(),
 				"memberRole", member.getMemberRole(),
 				"guestConverted", converted,
@@ -165,7 +169,8 @@ public class MemberController {
 	// 구글 소셜 로그인 2단계: 신규 구글 회원 추가 정보(닉네임·전화번호·동의) 입력 후 가입 + 즉시 로그인
 	// POST /api/members/google/join
 	@PostMapping("/google/join")
-	public ResponseEntity<Map<String, Object>> googleJoin(@RequestBody Map<String, String> body) {
+	public ResponseEntity<Map<String, Object>> googleJoin(@RequestBody Map<String, String> body,
+			HttpServletResponse response) {
 		try {
 			String credential = body.get("credential");
 			String nickname = body.get("nickname");
@@ -180,12 +185,12 @@ public class MemberController {
 
 			MemberDTO member = (MemberDTO) result.get("member");
 			boolean converted = service.convertGuestLife(member.getMemberId(), guestToken);
-			String token = jwtUtil.createToken(String.valueOf(member.getMemberId()), member.getMemberRole(),
-					JwtUtil.passwordVersion(member.getPassword()));
+			AuthTokens.Login login = authTokens.login(member, response);
 			boolean guestPending = !converted && service.hasGuestLife(guestToken);
 
 			return ResponseEntity.ok(Map.of(
-					"token", token,
+					"token", login.accessToken(),
+					"loginExpiresAt", login.loginExpiresAt(),
 					"nickname", member.getNickname(),
 					"memberRole", member.getMemberRole(),
 					"guestConverted", converted,
